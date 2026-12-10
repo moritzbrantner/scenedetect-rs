@@ -1,6 +1,10 @@
 [advisories]
 version = 2
-ignore = []
+ignore = [
+  # chrono is unmaintained; it only arrives transitively through the pinned
+  # rust-packages rev (moenarch-jobs-core). Upstream main no longer uses it.
+  { id = "RUSTSEC-2026-0543", reason = "transitive via pinned rust-packages; drop when the rev is bumped" },
+]
 
 [licenses]
 version = 2
