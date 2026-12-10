@@ -5,6 +5,14 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="$ROOT_DIR/tests/fixtures/generated"
 mkdir -p "$OUT_DIR"
 
+# Tests regenerate fixtures concurrently while other tests read them, so each
+# fixture is encoded to a temporary file and renamed into place atomically.
+ffmpeg() {
+  local out="${*: -1}"
+  local tmp="${out%.mkv}.$$.tmp.mkv"
+  command ffmpeg "${@:1:$#-1}" "$tmp" && mv -f "$tmp" "$out"
+}
+
 ffmpeg -y -v error \
   -f lavfi -i color=c=black:s=64x64:d=0.5:r=10 \
   -f lavfi -i color=c=white:s=64x64:d=0.5:r=10 \
