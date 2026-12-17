@@ -42,7 +42,7 @@ jobs:
           bun-version: latest
 
       - name: Install system tools
-        uses: moritzbrantner/reusable-workflows/.github/actions/install-system-packages@48ad5f0c0884dde96c65dea269c487c85fc04bda # main
+        uses: moritzbrantner/reusable-workflows/.github/actions/install-system-packages@3ceb12f8e98b841679e3b7bf9613c6d4314118b2 # main
         with:
           packages: ffmpeg curl
 
