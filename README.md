@@ -102,7 +102,7 @@ Flexible PySceneDetect command ordering, such as placing global options after `d
 
 ### Native path (fresh clone)
 
-A fresh clone needs Rust 1.95 or newer plus `ffmpeg`/`ffprobe` on `PATH`. No Python, uv, Bun packages or PySceneDetect are required. The exact Scene Timeline calculations use an immutable Foundation Git revision; `scenedetect-core` publishing to crates.io is disabled until that API is released on the registry:
+A fresh clone needs Rust 1.95 or newer plus `ffmpeg`/`ffprobe` on `PATH`. No Python, uv, Bun packages or PySceneDetect are required. Exact Scene Timeline calculations use the released `moenarch-media-core` 0.2 API. Publishing `scenedetect-core` remains disabled.
 
 ```sh
 cargo build --locked -p scenedetect-cli
@@ -111,6 +111,8 @@ scripts/native-check.sh   # build, all Rust tests, and native Content detection 
 ```
 
 The `Native fresh clone` CI job runs `scripts/native-check.sh` on a clean checkout inside a separately started minimal Rust container (no runner mounts) without Python, pip, uv, Node.js, npm or Bun, so a hidden dependency on any of them fails the job.
+
+The unpublished browser adapter uses Visual Analysis for perceptual hashing. Its transitive dependencies resolve to this workspace’s SceneDetect Core and a pinned NLP Stack Text Core. When refreshing the pins, check `cargo tree --locked -p scenedetect-wasm` for one SceneDetect Core, one Media Core and no legacy Jobs Core or Chrono. Run `cargo deny check`, then build Pages and run `bun run tdd:browser` against the generated module. Once the registry dependency chain meets those checks, replace the Git pins with compatible registry requirements and remove the corresponding source allowances.
 
 ### Full handoff gate (optional tooling)
 

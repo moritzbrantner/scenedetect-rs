@@ -5,7 +5,7 @@ license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 version.workspace = true
-publish = false # Git-sourced Foundation time API; no crates.io publication until released.
+publish = false
 
 [dependencies]
 csv.workspace = true

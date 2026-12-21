@@ -4,10 +4,7 @@ publish = false
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-# The browser-only adapter consumes visual-analysis 0.1.x, whose published
-# crates require Rust 1.95. Match the core's new Foundation-driven MSRV while
-# retaining this separate unpublished adapter.
-rust-version = "1.95"
+rust-version.workspace = true
 version.workspace = true
 
 [lib]
@@ -16,10 +13,9 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 image = { version = "0.25", default-features = false }
-# Owner crates are consumed as one exact git revision of the public repository (owner
-# decision 2026-10-10: no crates.io releases for now), so the whole visual foundation
-# graph comes from one consistent commit.
-image-analysis-processing = { package = "moenarch-image-analysis-processing", git = "https://github.com/moritzbrantner/rust-packages", rev = "def75fb694bb24f8a3a39a1f420bed50a1377dc1" }
+# Browser-only exception in ADR 0011. Keep the visual crates on one
+# revision until the registry graph no longer needs the workspace patch.
+image-analysis-processing = { package = "moenarch-image-analysis-processing", git = "https://github.com/moritzbrantner/visual-analysis", rev = "9d434256854fb8fca85afdeb307e8fba721cd2bc" }
 scenedetect-core = { path = "../scenedetect-core" }
 serde.workspace = true
 serde_json.workspace = true
