@@ -1,10 +1,5 @@
 [advisories]
 version = 2
-ignore = [
-  # chrono is unmaintained; it only arrives transitively through the pinned
-  # rust-packages rev (moenarch-jobs-core). Upstream main no longer uses it.
-  { id = "RUSTSEC-2026-0543", reason = "transitive via pinned rust-packages; drop when the rev is bumped" },
-]
 
 [licenses]
 version = 2
@@ -25,8 +20,8 @@ wildcards = "allow"
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-# Owner crates come from exact revisions of the public owner repository.
+# Owner crates come from exact revisions of their public owner repositories.
 allow-git = [
-  "https://github.com/moritzbrantner/rust-packages",
-  "https://github.com/moritzbrantner/moenarch-foundation",
+  "https://github.com/moritzbrantner/visual-analysis",
+  "https://github.com/moritzbrantner/nlp-stack",
 ]

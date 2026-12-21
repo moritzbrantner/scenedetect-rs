@@ -28,4 +28,14 @@ tempfile = "3"
 thiserror = "2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-media-core = { package = "moenarch-media-core", git = "https://github.com/moritzbrantner/moenarch-foundation", rev = "88ea1375c5c2b459cc7dd721e5ed6f99de172113" }
+media-core = { package = "moenarch-media-core", version = "0.2" }
+
+[patch.crates-io]
+# Visual Analysis depends on scenedetect-core. Use the local implementation
+# so the browser adapter cannot link a second copy of the scene algorithms.
+scenedetect-core = { path = "crates/scenedetect-core" }
+
+# Visual Analysis still accepts text-core 0.1. The registry build brings in
+# jobs-core 0.1 and chrono. Remove this patch and its deny.toml source when
+# the browser adapter resolves a chrono-free registry graph (#192).
+moenarch-text-core = { git = "https://github.com/moritzbrantner/nlp-stack", rev = "4f185a372ff58f6b56427628dafb447a8bb301a1" }

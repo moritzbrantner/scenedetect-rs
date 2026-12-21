@@ -1,5 +1,13 @@
 {
   "platformAutomerge": true,
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>moritzbrantner/coding-agent-conventions"]
+  "extends": ["github>moritzbrantner/coding-agent-conventions"],
+  "packageRules": [
+    {
+      "description": "Keep image processing on reviewed Visual Analysis revisions until registry migration (#192)",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["moenarch-image-analysis-processing", "image-analysis-processing"],
+      "enabled": false
+    }
+  ]
 }
