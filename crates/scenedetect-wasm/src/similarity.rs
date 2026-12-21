@@ -606,9 +606,11 @@ mod tests {
     fn wasm_similarity_exports_round_trip_a_scene_list() {
         assert_eq!(scenedetect_similarity_configure(1.0), OK);
         assert_eq!(scenedetect_similarity_reset(), OK);
-        let first = split_frame(0, true, 0);
-        let second = split_frame(1, true, 10);
-        for frame in [&first, &second] {
+        for frame in [
+            split_frame(0, true, 0),
+            split_frame(2, false, 0),
+            split_frame(4, true, 10),
+        ] {
             assert_eq!(
                 scenedetect_similarity_push(
                     frame.index.0 as u32,
@@ -621,30 +623,29 @@ mod tests {
             );
         }
 
-        let scene_list = SceneList {
-            frame_rate: FrameRate(6.0),
-            scenes: vec![
-                SceneSpan {
-                    start: FrameIndex(0),
-                    end: FrameIndex(1),
-                },
-                SceneSpan {
-                    start: FrameIndex(1),
-                    end: FrameIndex(2),
-                },
-            ],
-        };
-        let bytes = serde_json::to_vec(&scene_list).unwrap();
+        let bytes = serde_json::to_vec(&scene_list()).unwrap();
         assert_eq!(
             scenedetect_similarity_finish(bytes.as_ptr(), bytes.len()),
             OK
         );
-        let result = LAST_RESULT.with(|result| result.borrow().clone());
-        let value: serde_json::Value = serde_json::from_slice(&result).unwrap();
+        // SAFETY: finish succeeded and no other export mutates the thread-local
+        // result while the caller reads the returned byte range.
+        let result = unsafe {
+            std::slice::from_raw_parts(
+                scenedetect_similarity_result_ptr(),
+                scenedetect_similarity_result_len(),
+            )
+        };
+        let value: serde_json::Value = serde_json::from_slice(result).unwrap();
         assert_eq!(value["method"], "visual_analysis_phash_scene_majority_v1");
-        assert_eq!(value["scenes_selected"], 2);
-        assert_eq!(value["scenes_considered"], 2);
-        assert_eq!(value["pairs"][0]["hash_distance"], 0);
-        assert_eq!(value["pairs"][0]["similarity"], 1.0);
+        assert_eq!(value["scenes_selected"], 3);
+        assert_eq!(value["scenes_considered"], 3);
+        let pairs = value["pairs"].as_array().unwrap();
+        assert_eq!(pairs.len(), 3);
+        assert_eq!(pairs[0]["first_scene"], 1);
+        assert_eq!(pairs[0]["second_scene"], 3);
+        assert_eq!(pairs[0]["hash_distance"], 0);
+        assert_eq!(pairs[0]["similarity"], 1.0);
+        assert!(pairs[1]["hash_distance"].as_u64().unwrap() > 0);
     }
 }

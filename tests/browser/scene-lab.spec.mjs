@@ -80,6 +80,10 @@ test("the lab loads its Rust WASM worker and detects the fixture's hard cuts", a
     `${expected.sample_count} presented media timestamps were preserved`,
   );
 
+  await expect(page.locator("#scene-similarity-status")).toContainText(
+    `${expected.scene_count} selected scenes have pHash evidence.`,
+  );
+
   // Scene List table: [scene, start sample, start time, end sample, end time, length].
   const rows = page.locator("#scene-rows tr");
   await expect(rows).toHaveCount(expected.scene_count);
