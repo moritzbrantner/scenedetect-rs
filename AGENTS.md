@@ -15,15 +15,9 @@ checks are green, or stop only with a concrete blocker report.
 
 ## Work Loop
 
-1. Restate the goal and acceptance criteria.
-2. Inspect the current implementation.
-3. Add or update one behavior test through the public interface.
-4. Run the focused test and confirm RED when practical.
-5. Implement the smallest change needed for GREEN.
-6. Run the focused test again.
-7. Repeat until all acceptance criteria are covered.
-8. Refactor only when the suite is green.
-9. Run final verification.
+Work test-first through the public interface, one behavior at a time, until every
+acceptance criterion is covered. `CONTRIBUTING.md` defines the red/green/refactor
+loop.
 
 ## Test Placement
 
