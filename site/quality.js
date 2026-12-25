@@ -27,27 +27,57 @@ function addMetaRow(meta, term, description) {
 function renderStatus(snapshot) {
   const totals = snapshot.totals;
   const status = document.getElementById(QUALITY_STATUS_ID);
+  const oracle = oracleName(snapshot);
   if (totals.false_positives === 0 && totals.false_negatives === 0) {
+    const largest = Math.max(0, ...snapshot.cases.map((item) => item.max_absolute_delta_frames));
     status.textContent =
-      `Across ${totals.cases} deterministic cases, every Reference Oracle boundary was matched within each case's declared tolerance: ` +
-      `${totals.matched_boundaries} matched boundaries, no false positives, and no false negatives.`;
+      `Yes, in all ${totals.cases} test clips. scenedetect-rs found the ${totals.reference_boundaries} cuts that ${oracle} finds, ` +
+      `${largest === 0 ? "at exactly the same frame" : `at most ${frames(largest)} apart`}, and no others.`;
   } else {
     status.textContent =
-      `This snapshot contains actionable divergence evidence: ${totals.matched_boundaries} matched boundaries, ` +
-      `${totals.false_positives} false positives, and ${totals.false_negatives} false negatives across ${totals.cases} cases.`;
+      `Not always. In ${totals.cases} test clips, ${totals.matched_boundaries} of the ${totals.reference_boundaries} cuts that ${oracle} finds were found, ` +
+      `${totals.false_negatives} were missed and ${totals.false_positives} were extra.`;
   }
+}
+
+function oracleName(snapshot) {
+  return `PySceneDetect ${snapshot.reference_oracle.split("==").at(-1)}`;
+}
+
+function frames(count) {
+  return `${count} frame${count === 1 ? "" : "s"}`;
+}
+
+const detectorNames = {
+  content: "Content",
+  adaptive: "Adaptive",
+  threshold: "Threshold",
+  hist: "Histogram",
+  hash: "Perceptual hash",
+};
+
+// "generated-content-hue-only" reads as "Content hue only".
+function clipName(id) {
+  const words = id.replace(/^generated-/u, "").replaceAll("-", " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function caseResult(item) {
+  const problems = [];
+  if (item.false_negative_count) problems.push(`${item.false_negative_count} missed`);
+  if (item.false_positive_count) problems.push(`${item.false_positive_count} extra`);
+  if (problems.length) return `✕ ${problems.join(", ")}`;
+  return item.reference_boundary_count ? "✓ Same" : "✓ Same: no cut, as expected";
 }
 
 function renderMeta(snapshot) {
   const meta = document.getElementById(QUALITY_META_ID);
   meta.replaceChildren();
-  addMetaRow(meta, "Published", `${formatDate(snapshot.generated_at)} UTC`);
-  addMetaRow(meta, "Candidate ref", snapshot.candidate_ref);
-  addMetaRow(meta, "Reference Oracle", snapshot.reference_oracle);
-  addMetaRow(meta, "Manifest", snapshot.source.manifest);
-  addMetaRow(meta, "Machine label", snapshot.source.machine_label);
-  addMetaRow(meta, "Command", snapshot.source.command);
-  addMetaRow(meta, "Evidence class", snapshot.source.report_only ? "Report-only quality discovery" : "Unknown");
+  addMetaRow(meta, "Date", `${formatDate(snapshot.generated_at)} UTC`);
+  addMetaRow(meta, "scenedetect-rs version", `commit ${snapshot.candidate_ref}`);
+  addMetaRow(meta, "Compared with", snapshot.reference_oracle);
+  addMetaRow(meta, "Test clips", snapshot.source.manifest);
+  addMetaRow(meta, "Machine", snapshot.source.machine_label);
 }
 
 function renderCases(snapshot) {
@@ -56,26 +86,24 @@ function renderCases(snapshot) {
   for (const item of snapshot.cases) {
     const row = document.createElement("tr");
     const values = [
-      item.id,
-      item.detector,
-      item.configuration.tolerance_frames,
-      item.reference_boundary_count,
-      item.candidate_boundary_count,
-      item.matched_boundary_count,
-      item.false_positive_count,
-      item.false_negative_count,
-      item.max_absolute_delta_frames,
+      ["Clip", clipName(item.id)],
+      ["Detector", detectorNames[item.detector] ?? item.detector],
+      ["Result", caseResult(item)],
+      ["Cuts found by both", `${item.matched_boundary_count} of ${item.reference_boundary_count}`],
+      [
+        "Largest offset",
+        item.matched_boundary_count
+          ? `${frames(item.max_absolute_delta_frames)} (${item.configuration.tolerance_frames} allowed)`
+          : "–",
+      ],
     ];
-    for (const value of values) {
+    for (const [name, value] of values) {
       const cell = document.createElement("td");
+      cell.dataset.label = name;
       cell.textContent = String(value);
       row.append(cell);
     }
-    const reproduce = document.createElement("td");
-    const code = document.createElement("code");
-    code.textContent = item.reproduction_command;
-    reproduce.append(code);
-    row.append(reproduce);
+    row.firstElementChild.title = item.id;
     rows.append(row);
   }
 }
@@ -86,7 +114,7 @@ function renderDivergences(snapshot) {
   if (snapshot.worst_divergences.length === 0) {
     const paragraph = document.createElement("p");
     paragraph.textContent =
-      "No ranked divergences are present in this snapshot. This means the current generated corpus is exact within its declared per-case tolerances; it does not imply universal scene-detection equivalence on arbitrary video.";
+      "None in this comparison. When one turns up, it is listed here with the command that shows it, and gets a test when it is fixed.";
     container.append(paragraph);
     return;
   }
@@ -96,11 +124,11 @@ function renderDivergences(snapshot) {
   for (const item of snapshot.worst_divergences) {
     const entry = document.createElement("li");
     const title = document.createElement("strong");
-    title.textContent = `${item.case} · ${item.kind}`;
+    title.textContent = `${clipName(item.case)}: ${String(item.kind).replaceAll("_", " ")}`;
     const details = document.createElement("p");
     const position = item.timecode ? ` at ${item.timecode}` : "";
-    const delta = item.absolute_delta_frames !== undefined ? ` · ${item.absolute_delta_frames} frame delta` : "";
-    details.textContent = `${item.detector}${position}${delta}`;
+    const delta = item.absolute_delta_frames !== undefined ? `, ${frames(item.absolute_delta_frames)} apart` : "";
+    details.textContent = `${detectorNames[item.detector] ?? item.detector}${position}${delta}`;
     const reproduce = document.createElement("code");
     reproduce.textContent = item.reproduction_command;
     entry.append(title, details, reproduce);
@@ -111,10 +139,10 @@ function renderDivergences(snapshot) {
 
 function renderUnavailable() {
   document.getElementById(QUALITY_STATUS_ID).textContent =
-    "Quality evidence is unavailable. No quality claim is shown without a committed generated-quality snapshot.";
+    "The comparison could not be loaded. Reload the page to try again.";
   document.getElementById(QUALITY_META_ID).replaceChildren();
-  document.getElementById(QUALITY_ROWS_ID).innerHTML = '<tr><td colspan="10">Quality data is unavailable.</td></tr>';
-  document.getElementById(DIVERGENCES_ID).textContent = "Quality divergence data is unavailable.";
+  document.getElementById(QUALITY_ROWS_ID).innerHTML = '<tr><td colspan="5">Not available right now.</td></tr>';
+  document.getElementById(DIVERGENCES_ID).textContent = "Not available right now.";
 }
 
 async function loadQuality() {
@@ -131,6 +159,7 @@ async function loadQuality() {
     renderDivergences(snapshot);
     document.getElementById(QUALITY_RAW_LINK_ID).href = "data/quality.json";
   } catch (error) {
+    console.error(error);
     renderUnavailable();
   }
 }

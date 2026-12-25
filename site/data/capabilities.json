@@ -16,7 +16,7 @@
         "content-min-scene-len-timecode",
         "content-min-scene-len-close-cuts"
       ],
-      "verified_behavior": "Hard Scene Boundaries, threshold sensitivity, luma-only weighting, timecode minimum scene length, and close-cut suppression."
+      "verified_behavior": "Hard cuts, a low and a high threshold, comparing brightness only, a shortest scene given as a time, and cuts that are too close together."
     },
     {
       "id": "adaptive",
@@ -24,7 +24,7 @@
       "status": "supported",
       "parity": "required",
       "case_ids": ["adaptive-fast-motion"],
-      "verified_behavior": "Adaptive scene detection with configured content threshold and frame window on deterministic motion-like input."
+      "verified_behavior": "A clip with fast movement, with its own content threshold and frame window."
     },
     {
       "id": "threshold",
@@ -32,7 +32,7 @@
       "status": "supported",
       "parity": "required",
       "case_ids": ["threshold-fade-return"],
-      "verified_behavior": "Fade-return Scene List parity through the PySceneDetect-compatible command seam."
+      "verified_behavior": "A fade to black and back."
     },
     {
       "id": "hist",
@@ -40,7 +40,7 @@
       "status": "supported",
       "parity": "required",
       "case_ids": ["hist-hard-cut"],
-      "verified_behavior": "Histogram Detector parity on a deterministic hard luma Scene Boundary."
+      "verified_behavior": "A hard cut from dark to bright."
     },
     {
       "id": "hash",
@@ -48,41 +48,41 @@
       "status": "supported",
       "parity": "required",
       "case_ids": ["hash-pattern-cut"],
-      "verified_behavior": "Perceptual Hash Detector parity on a deterministic structural-pattern Scene Boundary."
+      "verified_behavior": "A cut where the pattern in the picture changes."
     }
   ],
   "surfaces": [
     {
       "id": "detection-stats",
-      "name": "Detection Stats",
+      "name": "Reuse a result",
       "status": "supported",
       "owner": "scenedetect-core + native CLI",
-      "guarantee": "Reusable canonical detector provenance, per-frame scores, decisions, and metrics can be rendered into downstream outputs without re-running detection.",
-      "evidence_href": "https://github.com/moritzbrantner/scenedetect-rs/blob/main/README.md"
+      "guarantee": "The first run saves the settings and the score of every frame in a Detection Stats file. Scene lists, score tables and reports are then made from that file, without reading the video again.",
+      "evidence_href": "index.html#use"
     },
     {
       "id": "scene-timeline",
-      "name": "Scene Timeline",
+      "name": "Exact times",
       "status": "supported",
       "owner": "scenedetect-core + timing-aware Frame Source",
-      "guarantee": "Versioned derived output preserves canonical frame boundaries and can attach exact integer-tick/rational-time-base media endpoints without rewriting Detection Stats.",
-      "evidence_href": "https://github.com/moritzbrantner/scenedetect-rs/issues/102"
+      "guarantee": "The command-line tool can write a Scene Timeline: the start and end of each scene in the video’s own time base, without rounding. This also works when the frame rate changes.",
+      "evidence_href": "index.html#use"
     },
     {
       "id": "browser-workbench",
-      "name": "Browser workbench",
+      "name": "Browser version",
       "status": "supported",
       "owner": "browser decode/sampling + Rust/WASM detector semantics",
-      "guarantee": "Local video analysis, detector configuration, Scene List/timeline review, and export run without uploading selected media to an application server.",
-      "evidence_href": "browser-analysis.html"
+      "guarantee": "Finds cuts with all five detectors, shows them on a timeline, lets you correct them and saves the scene list. The video is not uploaded.",
+      "evidence_href": "workbench.html"
     },
     {
       "id": "browser-native-decode-parity",
-      "name": "Browser/native decode parity",
+      "name": "Same frames in browser and command line",
       "status": "not-claimed",
       "owner": "browser presentation adapter",
-      "guarantee": "The browser surface does not claim native FFmpeg decode parity or complete VFR presentation equivalence.",
-      "evidence_href": "browser-analysis.html"
+      "guarantee": "The browser reads the video itself and checks only some pictures, so its cut times can differ a little from the command-line tool.",
+      "evidence_href": "browser-analysis.html#limits"
     }
   ]
 }
