@@ -3,108 +3,109 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Capabilities · scenedetect-rs</title>
+    <title>Features · scenedetect-rs</title>
     <meta
       name="description"
-      content="Machine-readable scenedetect-rs capability evidence linked to required parity cases and explicit public ownership boundaries."
+      content="Which PySceneDetect commands scenedetect-rs supports, how each is tested, and what the browser version cannot do."
     />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Features · scenedetect-rs" />
+    <meta
+      property="og:description"
+      content="Which PySceneDetect commands scenedetect-rs supports, how each is tested, and what the browser version cannot do."
+    />
+    <meta
+      property="og:url"
+      content="https://moritzbrantner.github.io/scenedetect-rs/capabilities.html"
+    />
+    <meta
+      property="og:image"
+      content="https://moritzbrantner.github.io/scenedetect-rs/assets/social-preview.png"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="evidence.css" />
     <link rel="preload" as="fetch" href="data/capabilities.json" crossorigin />
   </head>
   <body class="project-page">
-    <header class="site-header" aria-label="Project navigation">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-header">
       <a class="brand" href="index.html">scenedetect-rs</a>
-      <nav aria-label="Primary navigation">
-        <a href="workbench.html">Workbench</a>
-        <a aria-current="page" href="capabilities.html">Capabilities</a>
-        <a href="quality.html">Quality</a>
-        <a href="benchmarks.html">Benchmarks</a>
+      <nav aria-label="Main">
+        <a href="workbench.html">Try it</a>
+        <a aria-current="page" href="capabilities.html">Features</a>
+        <a href="quality.html">Accuracy</a>
+        <a href="benchmarks.html">Speed</a>
         <a href="browser-analysis.html">How it works</a>
-        <a href="https://github.com/moritzbrantner/scenedetect-rs">Source</a>
+        <a href="https://github.com/moritzbrantner/scenedetect-rs">GitHub</a>
       </nav>
     </header>
 
-    <main>
+    <main id="main">
       <section class="reference-hero" aria-labelledby="capability-title">
-        <div class="project-shell narrow-shell">
-          <p class="eyebrow">Capability evidence</p>
-          <h1 id="capability-title">Support is a claim only when repository evidence proves it</h1>
-          <p class="project-lede">
-            The Detector table and public-surface guarantees below are rendered from the committed
-            machine-readable capability manifest. Site validation cross-checks every Supported Detector
-            against real Required Parity Cases in <code>tests/parity/cases.toml</code>.
+        <div class="project-shell">
+          <h1 id="capability-title">What it can do</h1>
+          <p id="capability-source" class="project-lede" aria-live="polite">
+            Loading the feature list…
           </p>
-          <p id="capability-source" class="project-note" aria-live="polite">
-            Loading capability evidence…
+          <p class="page-links">
+            <a href="#detectors">Detectors</a>
+            <a href="#features">Files, browser and limits</a>
           </p>
         </div>
       </section>
 
-      <section aria-labelledby="detector-parity-heading">
+      <section id="detectors" aria-labelledby="detector-parity-heading">
         <div class="project-shell">
           <div class="section-heading">
-            <p class="eyebrow">PySceneDetect v0.7</p>
-            <h2 id="detector-parity-heading">Required Detector parity</h2>
+            <h2 id="detector-parity-heading">Detectors</h2>
             <p>
-              Evidence links identify the concrete required cases behind each support statement. A
-              missing or mismatched case makes site validation fail rather than silently leaving a stale claim.
+              A detector is one way of looking for cuts. “Tested on” lists what must give the same
+              scene list as PySceneDetect before a change is accepted.
+              <a href="browser-analysis.html#detectors">Which detector to use</a>
             </p>
           </div>
           <div class="table-frame compact-table">
-            <table>
+            <table class="stack-table">
               <thead>
                 <tr>
                   <th scope="col">Command</th>
                   <th scope="col">Status</th>
-                  <th scope="col">Parity</th>
-                  <th scope="col">Verified behavior</th>
-                  <th scope="col">Evidence cases</th>
+                  <th scope="col">Tested on</th>
+                  <th scope="col">Tests</th>
                 </tr>
               </thead>
               <tbody id="capability-detector-rows">
-                <tr><td colspan="5">Capability evidence is loading.</td></tr>
+                <tr>
+                  <td colspan="4">Loading…</td>
+                </tr>
               </tbody>
             </table>
           </div>
-          <p class="reference-source">
-            <a href="data/capabilities.json">Open the machine-readable capability manifest</a>
-          </p>
         </div>
       </section>
 
-      <section aria-labelledby="surface-heading">
+      <section id="features" aria-labelledby="surface-heading">
         <div class="project-shell">
-          <div class="section-heading">
-            <p class="eyebrow">Public surfaces</p>
-            <h2 id="surface-heading">Ownership and limits travel with the capability</h2>
-            <p>
-              Supported, unsupported, and not-claimed states are explicit. The website does not upgrade
-              a browser adapter or derived artifact into stronger semantics than its repository contract provides.
-            </p>
-          </div>
+          <h2 id="surface-heading">Files, browser and limits</h2>
           <dl id="capability-surfaces" class="capability-list evidence-capability-list"></dl>
-        </div>
-      </section>
-
-      <section aria-labelledby="relationship-heading">
-        <div class="project-shell narrow-shell">
-          <div class="section-heading">
-            <p class="eyebrow">Evidence model</p>
-            <h2 id="relationship-heading">Capability, quality, and performance remain separate</h2>
-          </div>
-          <p>
-            This page answers what behavior is supported. <a href="quality.html">Quality</a> shows
-            agreement and divergences on the deterministic discovery corpus. <a href="benchmarks.html">Benchmarks</a>
-            show timing evidence. None is allowed to borrow authority from the others.
+          <p class="reference-source">
+            This page is made from a
+            <a href="data/capabilities.json">machine-readable feature list</a>. A detector may only be
+            listed as supported if its tests exist in
+            <a
+              href="https://github.com/moritzbrantner/scenedetect-rs/blob/main/tests/parity/cases.toml"
+              ><code>tests/parity/cases.toml</code></a
+            >.
           </p>
         </div>
       </section>
     </main>
 
     <footer class="site-footer">
-      <span>scenedetect-rs</span>
-      <a href="index.html">Project home</a>
+      <span>scenedetect-rs, MIT licence</span>
+      <a href="https://github.com/moritzbrantner/scenedetect-rs/issues">Report a problem</a>
     </footer>
 
     <script src="capabilities.js" defer></script>

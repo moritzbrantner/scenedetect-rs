@@ -14,8 +14,42 @@ let activeSnapshotRequest = 0;
 
 function formatSeconds(value) {
   if (!Number.isFinite(value)) return "n/a";
-  if (value < 1) return `${(value * 1000).toFixed(1)} ms`;
-  return `${value.toFixed(3)} s`;
+  if (value < 1) return `${(value * 1000).toFixed(0)} ms`;
+  return `${value.toFixed(2)} s`;
+}
+
+const detectorNames = {
+  "detect-content": "Content",
+  "detect-adaptive": "Adaptive",
+  "detect-threshold": "Threshold",
+  "detect-hist": "Histogram",
+  "detect-hash": "Perceptual hash",
+};
+
+const corpusNames = { generated: "generated clip", real: "real video" };
+
+// "generated-content-hard-cuts" reads as "Content hard cuts, generated clip".
+function videoName(caseData) {
+  const words = caseData.id.replace(/^generated-/u, "").replaceAll("-", " ");
+  const corpus = corpusNames[caseData.corpus] ?? caseData.corpus;
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)}, ${corpus}`;
+}
+
+function shortRatio(ratio) {
+  return Number(ratio.toFixed(ratio < 2 ? 2 : 1));
+}
+
+function corpusConclusion(cases, corpus) {
+  const ratios = cases.filter((item) => item.corpus === corpus).map((item) => Number(item.ratio));
+  if (!ratios.length) return "";
+  const low = shortRatio(Math.min(...ratios));
+  const high = shortRatio(Math.max(...ratios));
+  const range = low === high ? `${low}` : `${low} to ${high}`;
+  const videos =
+    corpus === "real"
+      ? `${ratios.length} excerpt${ratios.length === 1 ? "" : "s"} of real video`
+      : `${ratios.length} very short generated clip${ratios.length === 1 ? "" : "s"}`;
+  return `${range} times as fast on ${videos}`;
 }
 
 function formatDate(value) {
@@ -37,15 +71,9 @@ function snapshotAgeDays(value) {
 function ratioLabel(caseData) {
   const ratio = Number(caseData.ratio);
   if (!Number.isFinite(ratio) || ratio === 0) return "n/a";
-  if (caseData.winner === "candidate") return `${ratio.toFixed(2)}x faster`;
-  if (caseData.winner === "reference") return `${(1 / ratio).toFixed(2)}x slower`;
-  return "tie";
-}
-
-function winnerLabel(winner) {
-  if (winner === "candidate") return "scenedetect-rs";
-  if (winner === "reference") return "PySceneDetect";
-  return "Tie";
+  if (caseData.winner === "candidate") return `${shortRatio(ratio)} times as fast`;
+  if (caseData.winner === "reference") return `Slower: takes ${shortRatio(1 / ratio)} times as long`;
+  return "About the same";
 }
 
 function addMetaRow(meta, term, description) {
@@ -59,41 +87,40 @@ function addMetaRow(meta, term, description) {
 }
 
 function renderStatus(entry, snapshot) {
-  const status = document.getElementById(STATUS_ID);
-  status.className = "benchmark-status";
-  const notes = [];
+  const conclusions = [...corpusOrder.keys()]
+    .map((corpus) => corpusConclusion(snapshot.cases, corpus))
+    .filter(Boolean);
+  const version = snapshot.reference_oracle.split("==").at(-1);
+  document.getElementById(STATUS_ID).textContent = conclusions.length
+    ? `In this measurement scenedetect-rs was ${conclusions.join(", and ")}, compared with PySceneDetect ${version}.`
+    : "This measurement holds no times.";
+
   const ageDays = snapshotAgeDays(snapshot.generated_at);
-
-  if (entry.evidence_class === "current-generated") {
-    notes.push("Current deterministic generated-corpus evidence.");
-  } else {
-    status.classList.add("historical");
-    notes.push("Historical evidence retained for coverage not present in the current generated run.");
-  }
-
-  if (ageDays !== null) notes.push(`Published ${ageDays} day${ageDays === 1 ? "" : "s"} ago.`);
-  if (snapshot.candidate_ref.endsWith("-dirty")) {
-    status.classList.add("historical");
-    notes.push("The Candidate ref records a dirty working tree; do not read this as current main performance.");
-  }
-  notes.push("Timing is report-only; correctness remains owned by tests and required parity cases.");
-  status.textContent = notes.join(" ");
+  const age = ageDays === null ? "" : ` Measured ${ageDays} day${ageDays === 1 ? "" : "s"} ago.`;
+  document.getElementById(DESCRIPTION_ID).textContent = `${entry.description}${age}`;
 }
 
 function renderMeta(snapshot) {
   const meta = document.getElementById(META_ID);
   meta.replaceChildren();
-  const corpora = Array.from(new Set(snapshot.cases.map((item) => item.corpus))).sort(
-    (left, right) => (corpusOrder.get(left) ?? 99) - (corpusOrder.get(right) ?? 99),
+  const { warmup, runs } = snapshot.settings;
+  const dirty = snapshot.candidate_ref.endsWith("-dirty");
+  addMetaRow(meta, "Date", `${formatDate(snapshot.generated_at)} UTC`);
+  addMetaRow(meta, "Machine", snapshot.source.machine_label);
+  addMetaRow(
+    meta,
+    "Runs",
+    `Average of ${runs} per video and tool, after ${warmup} run${warmup === 1 ? "" : "s"} that ${warmup === 1 ? "was" : "were"} not counted`,
   );
-  addMetaRow(meta, "Published", `${formatDate(snapshot.generated_at)} UTC`);
-  addMetaRow(meta, "Candidate ref", snapshot.candidate_ref);
-  addMetaRow(meta, "Reference Oracle", snapshot.reference_oracle);
-  addMetaRow(meta, "Corpus coverage", corpora.join(" + ") || "No Benchmark Cases published");
-  addMetaRow(meta, "Machine label", snapshot.source.machine_label);
+  addMetaRow(
+    meta,
+    "scenedetect-rs version",
+    dirty
+      ? `commit ${snapshot.candidate_ref.replace(/-dirty$/u, "")} with changes that were not committed, so not an exact version`
+      : `commit ${snapshot.candidate_ref}`,
+  );
+  addMetaRow(meta, "Compared with", snapshot.reference_oracle);
   addMetaRow(meta, "Command", snapshot.source.command);
-  addMetaRow(meta, "Timing settings", `${snapshot.settings.warmup} warmup, ${snapshot.settings.runs} measured runs`);
-  addMetaRow(meta, "Source note", snapshot.source.notes);
 }
 
 function sortCases(cases) {
@@ -107,29 +134,26 @@ function renderRows(snapshot) {
   const rows = document.getElementById(ROWS_ID);
   rows.replaceChildren();
   if (snapshot.cases.length === 0) {
-    rows.innerHTML = '<tr><td colspan="7">No Benchmark Cases are published in this snapshot.</td></tr>';
+    rows.innerHTML = '<tr><td colspan="5">This measurement holds no times.</td></tr>';
     return;
   }
 
   for (const caseData of sortCases(snapshot.cases)) {
     const row = document.createElement("tr");
-    const id = document.createElement("td");
-    id.className = "case-id";
-    id.textContent = caseData.id;
-    const corpus = document.createElement("td");
-    corpus.textContent = caseData.corpus;
-    const detector = document.createElement("td");
-    detector.textContent = caseData.detector;
-    const reference = document.createElement("td");
-    reference.textContent = formatSeconds(Number(caseData.reference_mean_seconds));
-    const candidate = document.createElement("td");
-    candidate.textContent = formatSeconds(Number(caseData.candidate_mean_seconds));
-    const ratio = document.createElement("td");
-    ratio.textContent = ratioLabel(caseData);
-    const winner = document.createElement("td");
-    winner.className = `winner-${caseData.winner}`;
-    winner.textContent = winnerLabel(caseData.winner);
-    row.append(id, corpus, detector, reference, candidate, ratio, winner);
+    for (const [name, value] of [
+      ["Video", videoName(caseData)],
+      ["Detector", detectorNames[caseData.detector] ?? caseData.detector],
+      ["PySceneDetect", formatSeconds(Number(caseData.reference_mean_seconds))],
+      ["scenedetect-rs", formatSeconds(Number(caseData.candidate_mean_seconds))],
+      ["Result", ratioLabel(caseData)],
+    ]) {
+      const cell = document.createElement("td");
+      cell.dataset.label = name;
+      cell.textContent = value;
+      row.append(cell);
+    }
+    row.firstElementChild.title = caseData.id;
+    row.lastElementChild.className = `winner-${caseData.winner}`;
     rows.append(row);
   }
 }
@@ -147,16 +171,13 @@ async function fetchJson(path) {
   return response.json();
 }
 
-function renderUnavailable(message = "Benchmark evidence is unavailable.") {
+function renderUnavailable(message = "Not available right now.") {
   document.getElementById(DESCRIPTION_ID).textContent = message;
-  const status = document.getElementById(STATUS_ID);
-  status.className = "benchmark-status historical";
-  status.textContent = "No benchmark claims are shown because the selected committed evidence could not be loaded.";
+  document.getElementById(STATUS_ID).textContent =
+    "The measurements could not be loaded. Reload the page to try again.";
   document.getElementById(META_ID).replaceChildren();
-  document.getElementById(ROWS_ID).innerHTML = '<tr><td colspan="7">Benchmark data is unavailable.</td></tr>';
-  const rawLink = document.getElementById(RAW_LINK_ID);
-  rawLink.href = "data/benchmark-history.json";
-  rawLink.textContent = "Open benchmark history manifest";
+  document.getElementById(ROWS_ID).innerHTML = '<tr><td colspan="5">Not available right now.</td></tr>';
+  document.getElementById(RAW_LINK_ID).href = "data/benchmark-history.json";
 }
 
 async function renderSnapshot(entry) {
@@ -168,16 +189,14 @@ async function renderSnapshot(entry) {
     validateSnapshot(snapshot);
     if (requestId !== activeSnapshotRequest) return;
 
-    document.getElementById(DESCRIPTION_ID).textContent = entry.description;
-    const rawLink = document.getElementById(RAW_LINK_ID);
-    rawLink.href = `data/${entry.path}`;
-    rawLink.textContent = `Open raw snapshot: ${entry.label}`;
+    document.getElementById(RAW_LINK_ID).href = `data/${entry.path}`;
     renderStatus(entry, snapshot);
     renderMeta(snapshot);
     renderRows(snapshot);
   } catch (error) {
     if (requestId !== activeSnapshotRequest) return;
-    renderUnavailable(`Could not load ${entry.label}.`);
+    console.error(error);
+    renderUnavailable();
   }
 }
 

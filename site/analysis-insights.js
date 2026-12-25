@@ -195,6 +195,10 @@ function editableThreshold(value) {
   return String(Number(value.toPrecision(10)));
 }
 
+function shortThreshold(value) {
+  return String(Number(Number(value).toPrecision(4)));
+}
+
 function canvasPixelSize(canvas) {
   const ratio = globalThis.devicePixelRatio || 1;
   return {
@@ -204,7 +208,7 @@ function canvasPixelSize(canvas) {
   };
 }
 
-function drawHeatmap(canvas, series, threshold, candidates) {
+function drawHeatmap(canvas, series, threshold, candidates, darkBelow) {
   const context = canvas.getContext("2d");
   if (!context) {
     return;
@@ -228,14 +232,16 @@ function drawHeatmap(canvas, series, threshold, candidates) {
     columnMax[x] = Math.max(columnMax[x], normalized);
   }
 
-  context.fillStyle = "rgba(90, 118, 165, 0.5)";
+  const barWidth = Math.max(1, Math.floor((width / series.length) * 0.7));
+  const limit = clamp(threshold / maxScore, 0, 1);
   for (let x = 0; x < width; x += 1) {
     const normalized = columnMax[x];
     if (normalized <= 0) {
       continue;
     }
     const barHeight = normalized * plotHeight;
-    context.fillRect(x, plotHeight - barHeight, 1, barHeight);
+    context.fillStyle = normalized >= limit !== darkBelow ? "#174e45" : "#a9b8ad";
+    context.fillRect(Math.min(x, width - barWidth), plotHeight - barHeight, barWidth, barHeight);
   }
 
   const thresholdY = plotHeight - clamp(threshold / maxScore, 0, 1) * plotHeight;
@@ -259,8 +265,19 @@ function drawHeatmap(canvas, series, threshold, candidates) {
 
   context.fillStyle = "rgba(25, 25, 25, 0.78)";
   context.font = `${12 * ratio}px system-ui, sans-serif`;
-  context.fillText("0", 4 * ratio, height - 6 * ratio);
-  context.fillText(maxScore.toFixed(maxScore < 2 ? 3 : 1), 4 * ratio, 14 * ratio);
+  context.fillText("start", 4 * ratio, height - 8 * ratio);
+  context.fillText("end", width - 28 * ratio, height - 8 * ratio);
+  const thresholdLabelY = thresholdY < 18 * ratio ? thresholdY + 14 * ratio : thresholdY - 5 * ratio;
+  const thresholdLabel = `threshold ${shortThreshold(threshold)}`;
+  context.fillStyle = "rgba(255, 255, 255, 0.88)";
+  context.fillRect(
+    0,
+    thresholdLabelY - 12 * ratio,
+    context.measureText(thresholdLabel).width + 8 * ratio,
+    16 * ratio,
+  );
+  context.fillStyle = "#18201f";
+  context.fillText(thresholdLabel, 4 * ratio, thresholdLabelY);
 }
 
 function sceneForPair(output, sceneNumber, fallbackStart) {
@@ -380,14 +397,14 @@ export function createAnalysisInsights({
     }
     if (!current.spec.tunable) {
       thresholdImpactSummary.textContent =
-        "Stateful fade semantics require an authoritative Rust rerun before Scene Boundary impact can be shown.";
+        "For fades this cannot be shown in advance. Change the threshold in the settings and find cuts again.";
       thresholdPreviousChangeButton.disabled = true;
       thresholdNextChangeButton.disabled = true;
       return;
     }
     if (thresholdChanges.length === 0) {
       thresholdImpactSummary.textContent =
-        "No raw threshold crossings change relative to the analyzed threshold at this preview value.";
+        "Nothing changes at this value. Move the slider to see which cuts would come or go.";
       thresholdPreviousChangeButton.disabled = true;
       thresholdNextChangeButton.disabled = true;
       return;
@@ -407,17 +424,11 @@ export function createAnalysisInsights({
         !best || Math.abs(change.time - playhead) < Math.abs(best.time - playhead) ? change : best,
       null,
     );
-    const nearestText = nearest
-      ? ` Nearest affected sample: ${nearest.frame} at ${nearest.time.toFixed(3)}s (${
-          nearest.kind === "added" ? "potential split" : "potential merge"
-        } before authoritative minimum-scene-length handling).`
+    thresholdImpactSummary.textContent = nearest
+      ? `Nearest to the player position: a change at ${nearest.time.toFixed(2)} s would ${
+          nearest.kind === "added" ? "now count as a cut" : "no longer count as a cut"
+        }.`
       : "";
-    const added = thresholdChanges.filter((change) => change.kind === "added").length;
-    const removed = thresholdChanges.length - added;
-    thresholdImpactSummary.textContent =
-      `${added} potential new raw crossing${added === 1 ? "" : "s"}, ${removed} removed raw crossing${
-        removed === 1 ? "" : "s"
-      } versus the analyzed threshold.${nearestText}`;
     thresholdPreviousChangeButton.disabled = !previousThresholdChange;
     thresholdNextChangeButton.disabled = !nextThresholdChange;
   }
@@ -429,7 +440,7 @@ export function createAnalysisInsights({
     const threshold = currentThreshold();
     if (!Number.isFinite(threshold) || threshold < 0) {
       thresholdChanges = [];
-      candidateSummary.textContent = "Enter a non-negative threshold value.";
+      candidateSummary.textContent = "Enter a threshold of 0 or more.";
       applyThresholdButton.disabled = true;
       const context = heatmapCanvas.getContext("2d");
       context?.clearRect(0, 0, heatmapCanvas.width, heatmapCanvas.height);
@@ -445,17 +456,21 @@ export function createAnalysisInsights({
     if (current.spec.tunable) {
       const added = thresholdChanges.filter((change) => change.kind === "added").length;
       const removed = thresholdChanges.length - added;
-      candidateSummary.textContent = `${candidates.length} raw threshold crossing${
-        candidates.length === 1 ? "" : "s"
-      } at ${editableThreshold(threshold)} · ${added} added / ${removed} removed versus analyzed threshold ${editableThreshold(
-        current.spec.threshold,
-      )}. This preview intentionally does not reproduce minimum-scene-length suppression; rerun to obtain authoritative Rust scenes.`;
+      const change =
+        added || removed
+          ? `, ${[added ? `${added} more` : "", removed ? `${removed} fewer` : ""]
+              .filter(Boolean)
+              .join(" and ")} than at ${shortThreshold(current.spec.threshold)}`
+          : "";
+      candidateSummary.textContent = `At ${shortThreshold(threshold)}, ${candidates.length} picture${
+        candidates.length === 1 ? " reaches" : "s reach"
+      } the threshold${change}. Several in a row, closer than the shortest scene, give one cut.`;
     } else {
       candidateSummary.textContent =
-        "Fade detection is stateful, so threshold-only boundary preview is disabled. The heatmap still shows the Rust luminance metric; use the detector controls and rerun for authoritative fade semantics.";
+        "The dashed line is the threshold. A stretch of bars below it counts as black.";
     }
     applyThresholdButton.disabled = !current.spec.tunable;
-    drawHeatmap(heatmapCanvas, current.series, threshold, candidates);
+    drawHeatmap(heatmapCanvas, current.series, threshold, candidates, !current.spec.tunable);
     renderThresholdImpact();
   }
 
@@ -483,7 +498,7 @@ export function createAnalysisInsights({
       const button = document.createElement("button");
       button.type = "button";
       button.className = "similarity-preview-frame";
-      button.title = `Open Scene ${sceneNumber} at sample ${sample}`;
+      button.title = `Show this picture of scene ${sceneNumber} in the player`;
       button.addEventListener("click", () => seekSample(sample));
       const image = document.createElement("img");
       image.alt = `Scene ${sceneNumber}, preview ${index + 1} of ${samples.length}`;
@@ -575,25 +590,19 @@ export function createAnalysisInsights({
     cancelSimilarityPreviews();
     const report = current?.output?.scene_similarity;
     if (!report) {
-      similarityStatus.textContent = "No Rust scene-similarity report is available for this run.";
+      similarityStatus.textContent = "The scenes of this video could not be compared.";
       similarityList.replaceChildren();
       return;
     }
     const minimum = Number(similarityThreshold.value);
     const matches = (report.pairs ?? []).filter((pair) => Number(pair.similarity) >= minimum);
     const selected = Number(report.scenes_selected ?? report.scenes_considered ?? 0);
-    const fingerprinted = Number(report.scenes_considered ?? 0);
+    const compared = Number(report.scenes_considered ?? 0);
     const total = Number(report.total_scenes ?? selected);
-    const targetRate = Number(report.target_hashes_per_second ?? 1);
-    const selectionScope = report.truncated
-      ? `Selected ${selected} evenly distributed scenes from ${total}.`
-      : `Selected all ${total} detected scenes.`;
-    const coverage = `${fingerprinted} selected scene${fingerprinted === 1 ? " has" : "s have"} pHash evidence.`;
     const omitted = Number(report.scenes_without_fingerprint ?? 0);
-    const omissionNote = omitted > 0
-      ? ` ${omitted} selected scene${omitted === 1 ? " was" : "s were"} too short to receive the bounded visual sample and ${omitted === 1 ? "is" : "are"} omitted from pairwise comparison.`
-      : "";
-    similarityStatus.textContent = `${selectionScope} ${coverage}${omissionNote} Rust caps shared pHash work at about ${targetRate} visual hash${targetRate === 1 ? "" : "es"}/second and uses the shared visual-analysis DCT perceptual hash; Hamming distance is recurrence/near-duplicate evidence, not semantic classification. Each reported match below shows local three-frame strips from both scenes; previews decode as rows approach the viewport, and any frame opens it in the video.`;
+    const omissionNote = omitted > 0 ? ` ${omitted} left out for being too short.` : "";
+    const truncationNote = report.truncated ? " Long lists are thinned out evenly." : "";
+    similarityStatus.textContent = `Compared ${compared} of ${total} scenes by the rough shapes in them (a perceptual hash). It does not recognise people or objects.${omissionNote}${truncationNote}`;
 
     const previewRows = [];
     const visibleMatches = matches.slice(0, 16);
@@ -607,10 +616,10 @@ export function createAnalysisInsights({
         const score = document.createElement("strong");
         score.textContent = `${(Number(pair.similarity) * 100).toFixed(1)}%`;
         const label = document.createElement("span");
-        const distance = Number.isFinite(Number(pair.hash_distance))
-          ? ` · pHash distance ${pair.hash_distance}/64`
-          : "";
-        label.textContent = `Scene ${pair.first_scene} ↔ Scene ${pair.second_scene}${distance}`;
+        label.textContent = `Scene ${pair.first_scene} and scene ${pair.second_scene}`;
+        if (Number.isFinite(Number(pair.hash_distance))) {
+          label.title = `The two fingerprints differ in ${pair.hash_distance} of 64 bits`;
+        }
         description.append(score, label);
 
         const first = scenePreview(pair.first_scene, pair.first_start);
@@ -627,8 +636,8 @@ export function createAnalysisInsights({
         const actions = document.createElement("div");
         actions.className = "similarity-actions";
         for (const [labelText, sample] of [
-          [`Open ${pair.first_scene}`, pair.first_start],
-          [`Open ${pair.second_scene}`, pair.second_start],
+          [`Show scene ${pair.first_scene}`, pair.first_start],
+          [`Show scene ${pair.second_scene}`, pair.second_start],
         ]) {
           const button = document.createElement("button");
           button.type = "button";
@@ -645,7 +654,7 @@ export function createAnalysisInsights({
     if (matches.length === 0) {
       const empty = document.createElement("p");
       empty.className = "support-text";
-      empty.textContent = `No reported pair reaches ${(minimum * 100).toFixed(0)}% similarity.`;
+      empty.textContent = `No two scenes are at least ${(minimum * 100).toFixed(0)}% alike. Lower the value to see weaker matches.`;
       similarityList.append(empty);
       return;
     }
@@ -709,10 +718,13 @@ export function createAnalysisInsights({
       thresholdNumberInput.value = editableThreshold(clamp(threshold, 0, maximum));
       thresholdInput.value = String(thresholdSliderPosition(threshold, maximum));
       thresholdControls.hidden = false;
-      metricLabel.textContent = `${spec.label} across the analyzed timeline`;
+      metricLabel.textContent = spec.tunable
+        ? "Each bar shows how much a picture differs from the one before, from the start of the video to the end. A bar that reaches the dashed line, the threshold, counts as a cut."
+        : "Each bar shows how bright a picture is, from the start of the video to the end.";
       current = { output, settings, spec, series };
       renderThresholdPreview();
       renderSimilarity();
+      syncThresholdPreviewVideo();
     },
     reset() {
       cancelSimilarityPreviews();
@@ -720,7 +732,7 @@ export function createAnalysisInsights({
       thresholdChanges = [];
       previousThresholdChange = null;
       nextThresholdChange = null;
-      metricLabel.textContent = "Run an analysis to inspect detector scores.";
+      metricLabel.textContent = "";
       candidateSummary.textContent = "";
       thresholdImpactSummary.textContent = "";
       thresholdPreviousChangeButton.disabled = true;
@@ -733,7 +745,7 @@ export function createAnalysisInsights({
         thresholdPreviewVideo.load();
         thresholdPreviewVideo.hidden = true;
       }
-      similarityStatus.textContent = "Run an analysis to compare visually recurring scenes.";
+      similarityStatus.textContent = "";
       similarityList.replaceChildren();
       const context = heatmapCanvas.getContext("2d");
       context?.clearRect(0, 0, heatmapCanvas.width, heatmapCanvas.height);

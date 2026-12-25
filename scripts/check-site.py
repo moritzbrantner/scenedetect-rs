@@ -418,6 +418,17 @@ def check_pages_workflow() -> None:
             raise SiteCheckError(f"pages workflow must not contain {value}")
 
 
+def check_page_heads() -> None:
+    for path in sorted(SITE_DIR.glob("*.html")):
+        owner = f"site/{path.name}"
+        html = read_text(path)
+        require_reference(html, "favicon.svg", owner)
+        require_reference(html, "assets/social-preview.png", owner)
+        for text in ("<title>", 'name="description"', 'property="og:title"', 'property="og:description"'):
+            if text not in html:
+                raise SiteCheckError(f"{owner} head is missing {text}")
+
+
 def check_index() -> None:
     html = read_text(INDEX_PATH)
     for reference in (
@@ -434,8 +445,7 @@ def check_index() -> None:
     for text in (
         "scenedetect-rs",
         "Detection Stats",
-        "Follow the evidence",
-        "Quality",
+        "cargo install",
         "detect-content",
         "detect-adaptive",
         "detect-threshold",
@@ -463,11 +473,11 @@ def check_capabilities() -> None:
     if not re.search(r"<main\b", html):
         raise SiteCheckError("site/capabilities.html must contain a main landmark")
     for text in (
-        "Support is a claim only when repository evidence proves it",
+        "What it can do",
         "tests/parity/cases.toml",
         'id="capability-detector-rows"',
         'id="capability-surfaces"',
-        "machine-readable capability manifest",
+        "machine-readable feature list",
     ):
         if text not in html:
             raise SiteCheckError(f"site/capabilities.html missing expected content: {text}")
@@ -499,7 +509,7 @@ def check_benchmarks_page() -> None:
     if not re.search(r"<main\b", html):
         raise SiteCheckError("site/benchmarks.html must contain a main landmark")
     for text in (
-        "Every benchmark remains attached to the run that produced it",
+        "How fast is it compared with PySceneDetect?",
         "report-only",
         'id="benchmark-snapshot"',
         'id="benchmark-status"',
@@ -539,7 +549,7 @@ def check_quality_page() -> None:
     if not re.search(r"<main\b", html):
         raise SiteCheckError("site/quality.html must contain a main landmark")
     for text in (
-        "How closely does the Candidate agree with the Reference Oracle?",
+        "Does it find the same cuts as PySceneDetect?",
         "report-only",
         'id="quality-status"',
         'id="quality-meta"',
@@ -565,18 +575,17 @@ def check_quality_page() -> None:
 def check_browser_analysis() -> None:
     html = read_text(BROWSER_ANALYSIS_PATH)
     require_reference(html, "styles.css", "site/browser-analysis.html")
-    require_reference(html, "workbench.css", "site/browser-analysis.html")
     require_reference(html, "workbench.html", "site/browser-analysis.html")
     require_reference(html, "quality.html", "site/browser-analysis.html")
     if not re.search(r"<main\b", html):
         raise SiteCheckError("site/browser-analysis.html must contain a main landmark")
     for text in (
-        "How SceneDetect runs locally in the browser",
-        "Local media stays local",
-        "The browser owns decode and sampling",
-        "Rust owns scene-detection semantics",
+        "How it finds the cuts",
+        "Your video is not uploaded",
+        "Which detector to use",
+        "scenedetect-core",
         "requestVideoFrameCallback()",
-        "Human review is separate evidence",
+        "Limits of the browser version",
         "does not claim native",
     ):
         if text not in html:
@@ -592,21 +601,21 @@ def check_workbench() -> None:
     if not re.search(r"<main\b", html):
         raise SiteCheckError("site/workbench.html must contain a main landmark")
     for text in (
-        "Run SceneDetect in your browser",
-        "Your video stays local",
+        "Find the cuts in a video",
+        "nothing is uploaded",
         "Content",
         "Adaptive",
-        "Threshold / fades",
+        "Threshold: fades to black",
         "Histogram",
         "Perceptual hash",
         "Scene timeline",
-        "Human review layer",
-        "Compare runs",
+        "Undo my edits",
+        "Compare two sets of settings",
         "Keyboard shortcuts",
-        "Detector stats CSV",
-        "Ranked boundary candidates",
-        "Boundary review CSV",
-        "Boundary review JSON",
+        "Score of every picture (CSV)",
+        "Check the close calls",
+        "boundary_review_csv",
+        "boundary_review_json",
     ):
         if text not in html:
             raise SiteCheckError(f"site/workbench.html missing expected content: {text}")
@@ -701,7 +710,7 @@ def check_workbench() -> None:
         '"suppressed_min_scene_len"',
         '"near_miss"',
         "boundary-status-filter",
-        "Before / after split review",
+        "Before and after each one",
         "seekPresentedVideoFrame",
         "THUMBNAIL_CACHE_LIMIT",
     ):
@@ -739,6 +748,7 @@ def check_workbench() -> None:
 
 def main() -> int:
     try:
+        check_page_heads()
         check_index()
         check_capabilities()
         check_quality_page()

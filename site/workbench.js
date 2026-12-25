@@ -1,7 +1,10 @@
 import { createAnalysisWorker } from "./analysis-worker-client.js";
+import { formatClock } from "./format-clock.js";
 import { createKeyboardController } from "./keyboard-controls.js";
+import { createLocalFramePreviewer } from "./local-frame-previewer.js";
 import { createResultsOverview } from "./review-overview.js";
 import { createReviewWorkspace } from "./review-workspace.js";
+import { scrollIntoView } from "./scroll-into-view.js";
 import {
   fingerprintsMatch,
   listRunSnapshots,
@@ -10,10 +13,13 @@ import {
   reviewRestorationResult,
   saveRunSnapshot,
   saveWorkbenchSettings,
+  settingsMatch,
 } from "./session-store.js";
-import { seekPresentedVideoFrame } from "./video-frame-sync.js";
+import { seekPresentedVideoFrame, waitForFirstVideoFrame } from "./video-frame-sync.js";
 
 const videoFile = document.getElementById("video-file");
+const useSampleButton = document.getElementById("use-sample");
+const playerSection = document.getElementById("player");
 const video = document.getElementById("video-preview");
 const canvas = document.getElementById("analysis-canvas");
 const context = canvas.getContext("2d", { willReadFrequently: true });
@@ -25,11 +31,18 @@ const minSceneLen = document.getElementById("min-scene-len");
 const minScenePolicy = document.getElementById("min-scene-policy");
 const minSceneTime = document.getElementById("min-scene-time");
 const detectorControls = document.getElementById("detector-controls");
+const detectorMainFields = document.getElementById("detector-main-fields");
+const detectorMoreFields = document.getElementById("detector-more-fields");
+const detectorHint = document.getElementById("detector-hint");
+const resetSettingsButton = document.getElementById("reset-settings");
 const runButton = document.getElementById("run-analysis");
 const cancelButton = document.getElementById("cancel-analysis");
 const progress = document.getElementById("analysis-progress");
+const progressText = document.getElementById("analysis-progress-text");
 const status = document.getElementById("analysis-status");
 const resultsSection = document.getElementById("results");
+const resultsHeading = document.getElementById("results-heading");
+const exportStatus = document.getElementById("export-status");
 const resultSummary = document.getElementById("result-summary");
 const sceneRows = document.getElementById("scene-rows");
 const boundaryReview = document.getElementById("boundary-review");
@@ -49,57 +62,114 @@ const importSessionFile = document.getElementById("import-session-file");
 const keyboardBindings = document.getElementById("keyboard-bindings");
 
 const MAX_SAMPLES = 200_000;
+const DEFAULT_ANALYSIS_FPS = 6;
+const DEFAULT_MAX_DIMENSION = 320;
+// The detectors default to 15 frames, which is 0.6 s of 25 fps video. At the few pictures per
+// second checked here the same 15 would drop every scene under 2.5 s, so the page keeps the time.
+const DEFAULT_MIN_SCENE_SECONDS = 0.6;
+const SAMPLE_CLIP_URL = "assets/sample-clip.webm";
+const MAX_THUMBNAILS = 120;
 const analysis = createAnalysisWorker();
 
+const detectorHints = {
+  content:
+    "Compares colour and brightness from one picture to the next. A good first choice for hard cuts.",
+  adaptive:
+    "Compares each change with the changes just before and after it, so camera movement is less often taken for a cut.",
+  threshold: "Finds fades to and from black. It does not find hard cuts.",
+  histogram: "Compares how many bright and dark areas each picture has, wherever they are.",
+  hash: "Compares the rough shapes in each picture. A change of colour alone is not a cut.",
+};
+
+const colorWeightFields = [
+  { key: "luma_only", label: "Compare brightness only", type: "checkbox" },
+  { key: "weights.hue", label: "Weight of colour tone (hue)", step: "any", min: "0" },
+  { key: "weights.saturation", label: "Weight of colour strength", step: "any", min: "0" },
+  { key: "weights.luminance", label: "Weight of brightness", step: "any", min: "0" },
+  { key: "weights.edges", label: "Weight of edges", step: "any", min: "0" },
+];
+
+const reviewThresholdField = {
+  key: "review_threshold",
+  label: "List close calls from this score",
+  step: "any",
+  min: "0",
+  optional: true,
+};
+
+// The first field of each detector is always shown; the others sit under "More settings".
 const detectorFields = {
   content: [
-    { key: "threshold", label: "Content threshold", step: "0.01", min: "0" },
     {
-      key: "review_threshold",
-      label: "Boundary review threshold override",
-      step: "0.01",
+      key: "threshold",
+      label: "Threshold",
+      hint: "How different two pictures must be. Lower finds more cuts, higher finds fewer.",
+      step: "any",
       min: "0",
-      optional: true,
     },
-    { key: "luma_only", label: "Luma only", type: "checkbox" },
-    { key: "weights.hue", label: "Hue weight", step: "0.1", min: "0" },
-    { key: "weights.saturation", label: "Saturation weight", step: "0.1", min: "0" },
-    { key: "weights.luminance", label: "Luminance weight", step: "0.1", min: "0" },
-    { key: "weights.edges", label: "Edge weight", step: "0.1", min: "0" },
+    reviewThresholdField,
+    ...colorWeightFields,
   ],
   adaptive: [
-    { key: "threshold", label: "Adaptive ratio threshold", step: "0.01", min: "0" },
     {
-      key: "review_threshold",
-      label: "Boundary review threshold override",
-      step: "0.1",
+      key: "threshold",
+      label: "Threshold",
+      hint: "How many times larger than its surroundings a change must be. Lower finds more cuts.",
+      step: "any",
       min: "0",
-      optional: true,
     },
-    { key: "min_content_val", label: "Minimum content value", step: "0.1", min: "0" },
-    { key: "frame_window", label: "Frame window", step: "1", min: "1" },
-    { key: "luma_only", label: "Luma only", type: "checkbox" },
-    { key: "weights.hue", label: "Hue weight", step: "0.1", min: "0" },
-    { key: "weights.saturation", label: "Saturation weight", step: "0.1", min: "0" },
-    { key: "weights.luminance", label: "Luminance weight", step: "0.1", min: "0" },
-    { key: "weights.edges", label: "Edge weight", step: "0.1", min: "0" },
+    reviewThresholdField,
+    { key: "min_content_val", label: "Ignore changes smaller than", step: "any", min: "0" },
+    { key: "frame_window", label: "Pictures compared on each side", step: "1", min: "1" },
+    ...colorWeightFields,
   ],
   threshold: [
-    { key: "threshold", label: "Fade threshold", step: "0.01", min: "0" },
-    { key: "fade_bias", label: "Fade bias", step: "0.01", min: "-1", max: "1" },
-    { key: "add_last_scene", label: "Add final fade-out scene", type: "checkbox" },
+    {
+      key: "threshold",
+      label: "Threshold",
+      hint: "Brightness from 0 to 255. A picture darker than this counts as black.",
+      step: "any",
+      min: "0",
+    },
+    {
+      key: "fade_bias",
+      label: "Where in the black part to cut (−1 start, 1 end)",
+      step: "any",
+      min: "-1",
+      max: "1",
+    },
+    { key: "add_last_scene", label: "Cut at a fade-out that ends the video", type: "checkbox" },
   ],
   histogram: [
-    { key: "threshold", label: "Histogram threshold", step: "0.001", min: "0" },
-    { key: "bins", label: "Histogram bins", step: "1", min: "1" },
+    {
+      key: "threshold",
+      label: "Threshold",
+      hint: "How different two pictures must be. Lower finds more cuts, higher finds fewer.",
+      step: "any",
+      min: "0",
+    },
+    { key: "bins", label: "Brightness steps compared", step: "1", min: "1" },
   ],
   hash: [
-    { key: "threshold", label: "Hash distance threshold", step: "0.0001", min: "0", max: "1" },
-    { key: "size", label: "Hash size", step: "1", min: "1" },
-    { key: "lowpass", label: "Low-pass factor", step: "1", min: "1" },
+    {
+      key: "threshold",
+      label: "Threshold",
+      hint: "From 0 to 1: how different the shapes must be. Lower finds more cuts.",
+      step: "any",
+      min: "0",
+      max: "1",
+    },
+    { key: "size", label: "Detail of the shapes compared", step: "1", min: "1" },
+    { key: "lowpass", label: "Blur before comparing", step: "1", min: "1" },
   ],
 };
 
+let selectedFile = null;
+let videoReady = false;
+let selectionGeneration = 0;
+let thumbnailController = null;
+let shownScenesKey = "";
+const sceneThumbnails = new Map();
 let objectUrl = null;
 let activeAbortController = null;
 let running = false;
@@ -127,15 +197,7 @@ function setPath(object, path, value) {
   target[parts.at(-1)] = value;
 }
 
-function formatDuration(seconds) {
-  if (!Number.isFinite(seconds)) {
-    return "unknown duration";
-  }
-  const minutes = Math.floor(seconds / 60);
-  const remainder = seconds - minutes * 60;
-  return `${minutes}:${remainder.toFixed(2).padStart(5, "0")}`;
-}
-
+// The time format of the exported files. On the page, formatClock is shorter to read.
 function formatTime(seconds) {
   const safeSeconds = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
   const hours = Math.floor(safeSeconds / 3600);
@@ -148,13 +210,13 @@ function formatTime(seconds) {
 
 function formatCandidateStatus(value) {
   if (value === "accepted") {
-    return "Accepted";
+    return "Counted as a cut";
   }
   if (value === "suppressed_min_scene_len") {
-    return "Suppressed by minimum scene length";
+    return "Dropped: too close to another cut";
   }
   if (value === "near_miss") {
-    return "Near miss";
+    return "Just under the threshold";
   }
   return value;
 }
@@ -174,13 +236,27 @@ function presentedTimeForSample(sample, fallbackFps) {
   return numeric / fallbackFps;
 }
 
+const thumbnailer = createLocalFramePreviewer(video, {
+  cacheLimit: MAX_THUMBNAILS,
+  maxWidth: 240,
+  maxHeight: 135,
+  quality: 0.8,
+});
+
+const sceneKey = (scene) => `${scene.start}-${scene.end}`;
+
 const resultsOverview = createResultsOverview({
+  onSceneOpen(scene) {
+    reviewWorkspace.selectScene(scene.sceneNumber - 1);
+    scrollIntoView(playerSection, "start");
+  },
+  thumbnailFor: (scene) => sceneThumbnails.get(sceneKey(scene)),
   video,
   sceneRows,
   boundaryRows,
   boundaryReview,
   boundaryReviewSummary,
-  formatTime,
+  formatTime: formatClock,
   formatCandidateStatus,
   mediaTimeForSample: presentedTimeForSample,
 });
@@ -194,8 +270,80 @@ const reviewWorkspace = createReviewWorkspace({
   timelineStatus,
   reviewStatus,
   compareStatus,
-  formatTime,
+  formatTime: formatClock,
+  formatExportTime: formatTime,
+  thumbnailFor: (scene) => sceneThumbnails.get(sceneKey(scene)),
+  onScenesChange: showScenes,
 });
+
+// Shows the scenes, including the visitor's edits, in the heading, the list and the timeline.
+function showScenes(scenes, { canAccept, canReject, canReset }) {
+  for (const [action, enabled] of [
+    ["accept", canAccept],
+    ["reject", canReject],
+    ["reset", canReset],
+    ["previous-cut", scenes.length > 1],
+    ["next-cut", scenes.length > 1],
+    ["merge-previous", scenes.length > 1],
+    ["merge-next", scenes.length > 1],
+  ]) {
+    document.querySelector(`button[data-review-action="${action}"]`).disabled = !enabled;
+  }
+  const key = scenes.map(sceneKey).join(" ");
+  if (!scenes.length || key === shownScenesKey) {
+    return;
+  }
+  shownScenesKey = key;
+  const cuts = scenes.length - 1;
+  resultsHeading.textContent = cuts
+    ? `${scenes.length} scenes, ${cuts} cut${cuts === 1 ? "" : "s"}`
+    : "No cuts found";
+  resultsOverview.renderScenes(scenes, currentResultFps);
+  void loadSceneThumbnails(scenes);
+}
+
+async function loadSceneThumbnails(scenes) {
+  thumbnailController?.abort();
+  thumbnailController = new AbortController();
+  const { signal } = thumbnailController;
+  for (const scene of scenes.slice(0, MAX_THUMBNAILS)) {
+    if (sceneThumbnails.has(sceneKey(scene))) {
+      continue;
+    }
+    try {
+      // The middle of a scene shows it better than its first picture, which may still be a fade.
+      const middle = Math.floor((Number(scene.start) + Number(scene.end)) / 2);
+      const url = await thumbnailer.capture(presentedTimeForSample(middle, currentResultFps), {
+        signal,
+      });
+      if (signal.aborted) {
+        return;
+      }
+      sceneThumbnails.set(sceneKey(scene), url);
+      resultsOverview.setSceneThumbnail(scene, url);
+      reviewWorkspace.setSceneThumbnail(scene, url);
+    } catch (error) {
+      if (error?.name === "AbortError") {
+        return;
+      }
+      console.warn("Unable to draw a scene picture", error);
+    }
+  }
+}
+
+function clearResults() {
+  currentOutput = null;
+  currentResultFps = null;
+  currentRunSettings = null;
+  thumbnailController?.abort();
+  sceneThumbnails.clear();
+  shownScenesKey = "";
+  resultsOverview.reset();
+  reviewWorkspace.reset();
+  resultsSection.hidden = true;
+  boundaryReview.hidden = true;
+  exportStatus.textContent = "";
+}
 
 createKeyboardController({
   container: keyboardBindings,
@@ -224,9 +372,16 @@ createKeyboardController({
 });
 
 function updateRunState() {
-  runButton.disabled = running || !workerReady || !currentDetectorDefaults || !videoFile.files?.[0];
+  runButton.disabled = running || !workerReady || !currentDetectorDefaults || !videoReady;
+  runButton.textContent = currentOutput ? "Find cuts again" : "Find cuts";
   cancelButton.disabled = !running;
+  cancelButton.hidden = !running;
+  progress.hidden = !running;
+  progressText.hidden = !running;
   videoFile.disabled = running;
+  importSessionButton.disabled = running;
+  useSampleButton.disabled = running || !workerReady || !currentDetectorDefaults;
+  resetSettingsButton.disabled = running || !currentDetectorDefaults;
   detector.disabled = running;
   video.controls = !running;
   video.setAttribute("aria-busy", String(running));
@@ -240,12 +395,23 @@ function updateRunState() {
 
 function updateMinSceneTime() {
   const fps = Number(analysisFps.value);
-  const frames = Number(minSceneLen.value);
-  if (Number.isFinite(fps) && fps > 0 && Number.isFinite(frames) && frames >= 0) {
-    minSceneTime.textContent = `At ${fps} fps: ${(frames / fps).toFixed(2)} seconds.`;
+  const frames = minSceneFrames();
+  if (Number.isFinite(fps) && fps > 0 && Number.isInteger(frames) && frames >= 0) {
+    minSceneTime.textContent = frames
+      ? `A cut closer than ${Number((frames / fps).toFixed(2))} s (${frames} checked picture${
+          frames === 1 ? "" : "s"
+        }) to the last one is dropped.`
+      : "No cut is dropped for being close to another.";
   } else {
-    minSceneTime.textContent = "Choose a valid sampling rate and frame count.";
+    minSceneTime.textContent = "Enter a number of seconds, 0 or more.";
   }
+}
+
+// The detector counts in checked pictures; the page asks for seconds.
+function minSceneFrames() {
+  return minSceneLen.value.trim() === ""
+    ? Number.NaN
+    : Math.round(Number(minSceneLen.value) * Number(analysisFps.value));
 }
 
 function makeDetectorField(definition, defaults, override) {
@@ -267,7 +433,7 @@ function makeDetectorField(definition, defaults, override) {
     if (definition.optional) {
       input.dataset.optional = "true";
       input.value = value == null ? "" : String(value);
-      input.placeholder = "Auto: 80% of detector threshold";
+      input.placeholder = "80% of the threshold";
     } else {
       input.value = String(value);
     }
@@ -279,6 +445,13 @@ function makeDetectorField(definition, defaults, override) {
     }
   }
   label.append(input);
+  if (definition.hint) {
+    const hint = document.createElement("small");
+    hint.id = `${definition.key}-hint`;
+    hint.textContent = `${definition.hint} Default: ${getPath(defaults, definition.key)}.`;
+    input.setAttribute("aria-describedby", hint.id);
+    label.append(hint);
+  }
   return label;
 }
 
@@ -291,13 +464,18 @@ async function renderDetectorControls({ resetCommon = false, override = null } =
     return;
   }
   currentDetectorDefaults = defaults;
-  detectorControls.replaceChildren(
-    ...detectorFields[detector.value].map((definition) =>
-      makeDetectorField(definition, defaults, override),
-    ),
+  detectorHint.textContent = detectorHints[detector.value];
+  const [mainField, ...moreFields] = detectorFields[detector.value].map((definition) =>
+    makeDetectorField(definition, defaults, override),
   );
+  detectorMainFields.replaceChildren(mainField);
+  detectorMoreFields.replaceChildren(...moreFields);
   if (resetCommon) {
-    minSceneLen.value = String(override?.min_scene_len ?? defaults.min_scene_len);
+    minSceneLen.value = String(
+      override?.min_scene_len === undefined
+        ? DEFAULT_MIN_SCENE_SECONDS
+        : Number((override.min_scene_len / Number(analysisFps.value)).toFixed(2)),
+    );
     minScenePolicy.value = override?.min_scene_len_policy ?? defaults.min_scene_len_policy;
   }
   updateMinSceneTime();
@@ -306,10 +484,10 @@ async function renderDetectorControls({ resetCommon = false, override = null } =
 
 function readDetectorConfig() {
   if (!currentDetectorDefaults) {
-    throw new Error("Detector defaults are still loading.");
+    throw new Error("The settings are still loading.");
   }
   const config = structuredClone(currentDetectorDefaults);
-  config.min_scene_len = Number(minSceneLen.value);
+  config.min_scene_len = minSceneFrames();
   config.min_scene_len_policy = minScenePolicy.value;
 
   for (const input of detectorControls.querySelectorAll("input[data-config-key]")) {
@@ -321,9 +499,17 @@ function readDetectorConfig() {
       setPath(config, input.dataset.configKey, null);
       continue;
     }
-    const value = input.type === "checkbox" ? input.checked : Number(input.value);
-    if (input.type !== "checkbox" && !Number.isFinite(value)) {
-      throw new Error(`Invalid numeric value for ${input.dataset.configKey}.`);
+    const value =
+      input.type === "checkbox"
+        ? input.checked
+        : input.value.trim() === ""
+          ? Number.NaN
+          : Number(input.value);
+    if (input.type !== "checkbox" && (!Number.isFinite(value) || !input.checkValidity())) {
+      const name = input.closest("label").querySelector("span").textContent;
+      const range =
+        input.max === "" ? `${input.min} or more` : `between ${input.min} and ${input.max}`;
+      throw new Error(`“${name}” must be a number, ${range}.`);
     }
     setPath(config, input.dataset.configKey, value);
   }
@@ -334,10 +520,10 @@ function samplingConfig() {
   const fps = Number(analysisFps.value);
   const dimension = Number(maxDimension.value);
   if (!Number.isFinite(fps) || fps < 0.5 || fps > 30) {
-    throw new Error("Analysis frames per second must be between 0.5 and 30.");
+    throw new Error("“Pictures checked per second” must be between 0.5 and 30.");
   }
   if (!Number.isInteger(dimension) || dimension <= 0) {
-    throw new Error("Maximum frame dimension is invalid.");
+    throw new Error("Choose a picture size.");
   }
   return { fps, dimension };
 }
@@ -364,7 +550,13 @@ function scheduleSettingsSave() {
   clearTimeout(settingsTimer);
   settingsTimer = setTimeout(() => {
     try {
-      saveWorkbenchSettings(captureSettings());
+      const settings = captureSettings();
+      saveWorkbenchSettings(settings);
+      if (currentRunSettings && !running) {
+        status.textContent = settingsMatch(settings, currentRunSettings)
+          ? "The scenes below were found with these settings."
+          : "Settings changed. Press “Find cuts again” to update the scenes below.";
+      }
     } catch (_error) {
       // Invalid in-progress form values should not replace the last valid settings snapshot.
     }
@@ -425,20 +617,21 @@ function yieldToBrowser() {
 }
 
 function currentMediaFingerprint() {
-  return mediaFingerprint(videoFile.files?.[0] ?? null);
+  return mediaFingerprint(selectedFile);
 }
 
 function renderResults(output, fps) {
   currentOutput = output;
   currentResultFps = fps;
   const scenes = output.detection.scene_list.scenes;
-  const sampledFrames = output.detection.stats.rows.length;
-  const timedSamples = output.presented_samples?.length ?? 0;
-  resultSummary.textContent = `Rust detected ${scenes.length} scene${
-    scenes.length === 1 ? "" : "s"
-  } from ${sampledFrames} browser-decoded samples at ${fps} fps. ${timedSamples} presented media timestamps were preserved through the WebAssembly session.`;
+  const checked = output.detection.stats.rows.length;
+  resultSummary.textContent =
+    scenes.length > 1
+      ? `Checked ${checked} pictures, ${fps} per second, so a cut can be marked up to ${Number(
+          (1 / fps).toFixed(2),
+        )} s late.`
+      : `Checked ${checked} pictures, ${fps} per second. If the video does have cuts, change the threshold or choose another detector.`;
 
-  resultsOverview.renderScenes(scenes, fps);
   resultsOverview.renderBoundaryReview(output.boundary_review, fps);
   reviewWorkspace.load({ output, fps, duration: video.duration });
 
@@ -457,17 +650,27 @@ function renderResults(output, fps) {
       reviewWorkspace.loadReviewDecisions(restoration.decisions);
       pendingImportedSession = null;
     } else {
-      reviewStatus.textContent = `Imported review decisions remain detached because the ${restoration.mismatch} does not match the completed run.`;
+      const reasons = {
+        "media fingerprint": "this is not the same video file",
+        "detector or sampling settings": "the settings have changed since",
+        "detector output": "the detector gave a different result this time",
+        "review session": "the session file holds no edits",
+      };
+      reviewStatus.textContent = `The edits from the session file were not applied: ${
+        reasons[restoration.mismatch] ?? restoration.mismatch
+      }.`;
     }
   }
 
   refreshSavedRuns();
   resultsSection.hidden = false;
-  resultsSection.scrollIntoView({ behavior: "smooth", block: "start" });
+  video.currentTime = 0;
+  scrollIntoView(playerSection, "start");
+  resultsHeading.focus({ preventScroll: true });
 }
 
 function fileStem() {
-  const name = videoFile.files?.[0]?.name ?? "video";
+  const name = selectedFile?.name ?? "video";
   return name.replace(/\.[^.]+$/u, "") || "video";
 }
 
@@ -479,6 +682,7 @@ function downloadText(filename, text, type) {
   link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 0);
+  exportStatus.textContent = `Download started: “${filename}”.`;
 }
 
 function downloadRustExport(kind) {
@@ -554,7 +758,9 @@ function refreshSavedRuns() {
   const snapshots = listRunSnapshots().filter((entry) =>
     fingerprintsMatch(entry.media, fingerprint),
   );
-  compareRun.replaceChildren(new Option("No comparison", ""));
+  compareRun.replaceChildren(
+    new Option(snapshots.length ? "Nothing" : "Nothing kept for this video yet", ""),
+  );
   for (const snapshot of snapshots) {
     compareRun.append(new Option(snapshot.label, snapshot.id));
   }
@@ -563,9 +769,20 @@ function refreshSavedRuns() {
   }
 }
 
+function progressLabel(done, total, mediaTime, elapsed) {
+  const percent = Math.floor((done / total) * 100);
+  const secondsLeft = Math.ceil(((elapsed / done) * (total - done)) / 1000);
+  const left =
+    elapsed < 1500 || done === total
+      ? ""
+      : secondsLeft < 60
+        ? ` · about ${secondsLeft} s left`
+        : ` · about ${Math.ceil(secondsLeft / 60)} min left`;
+  return `${percent}% · at ${formatClock(mediaTime)} of ${formatClock(video.duration)}${left}`;
+}
+
 async function runAnalysis() {
-  const file = videoFile.files?.[0];
-  if (!file || !workerReady) {
+  if (!videoReady || !workerReady) {
     return;
   }
 
@@ -573,19 +790,13 @@ async function runAnalysis() {
   const config = readDetectorConfig();
   const runSettings = settingsForRun(config, fps, dimension);
   if (!Number.isInteger(config.min_scene_len) || config.min_scene_len < 0) {
-    throw new Error("Minimum scene length must be a non-negative whole number of sampled frames.");
-  }
-  if (!Number.isFinite(video.duration) || video.duration <= 0) {
-    throw new Error("The browser did not report a finite video duration.");
-  }
-  if (!video.videoWidth || !video.videoHeight) {
-    throw new Error("The browser did not report decodable video dimensions.");
+    throw new Error("“Shortest scene” must be a number of seconds, 0 or more.");
   }
 
   const sampleCount = Math.max(1, Math.ceil(video.duration * fps));
   if (sampleCount > MAX_SAMPLES) {
     throw new Error(
-      `This configuration would analyze ${sampleCount} frames. Reduce the sampling rate so the run stays below ${MAX_SAMPLES} samples.`,
+      `With these settings ${sampleCount.toLocaleString("en")} pictures would be checked; the limit is ${MAX_SAMPLES.toLocaleString("en")}. Lower “Pictures checked per second”.`,
     );
   }
 
@@ -599,17 +810,14 @@ async function runAnalysis() {
   let sessionStarted = false;
   let lastPresentedMediaTime = Number.NEGATIVE_INFINITY;
   running = true;
-  currentOutput = null;
-  currentResultFps = null;
-  currentRunSettings = null;
-  resultsOverview.reset();
-  reviewWorkspace.reset();
-  resultsSection.hidden = true;
-  boundaryReview.hidden = true;
+  clearResults();
   progress.max = sampleCount;
   progress.value = 0;
-  status.textContent = `Starting ${detector.value} detection in the Rust worker…`;
+  progressText.textContent = "";
+  status.textContent = "Looking for cuts. The player steps through the video while this runs.";
   updateRunState();
+  scrollIntoView(progress.parentElement, "nearest");
+  const startedAt = performance.now();
 
   try {
     await analysis.start(config, fps);
@@ -620,16 +828,19 @@ async function runAnalysis() {
       const presentedFrame = await seekPresentedVideoFrame(video, targetTime, signal);
       if (presentedFrame.mediaTime + Number.EPSILON < lastPresentedMediaTime) {
         throw new Error(
-          `Browser presented video frames out of order: ${presentedFrame.mediaTime.toFixed(6)}s after ${lastPresentedMediaTime.toFixed(6)}s.`,
+          `The browser showed the pictures of this video out of order (${presentedFrame.mediaTime.toFixed(3)} s after ${lastPresentedMediaTime.toFixed(3)} s), so the cuts cannot be placed.`,
         );
       }
       lastPresentedMediaTime = Math.max(lastPresentedMediaTime, presentedFrame.mediaTime);
       const rgb = rgbFromCurrentFrame(width, height);
       await analysis.pushFrame(index, width, height, presentedFrame.mediaTime, rgb);
       progress.value = index + 1;
-      status.textContent = `Analyzing sample ${index + 1} of ${sampleCount} · presented ${formatTime(
+      progressText.textContent = progressLabel(
+        index + 1,
+        sampleCount,
         presentedFrame.mediaTime,
-      )}`;
+        performance.now() - startedAt,
+      );
       if (index % 8 === 0) {
         await yieldToBrowser();
       }
@@ -640,7 +851,8 @@ async function runAnalysis() {
     currentRunSettings = runSettings;
     renderResults(output, fps);
     saveWorkbenchSettings(runSettings);
-    status.textContent = "Analysis complete. Timeline, review controls, and exports are ready.";
+    const scenes = output.detection.scene_list.scenes.length;
+    status.textContent = `Done: ${scenes} scene${scenes === 1 ? "" : "s"}. The result is below.`;
   } catch (error) {
     if (sessionStarted) {
       try {
@@ -650,9 +862,8 @@ async function runAnalysis() {
       }
     }
     if (error?.name === "AbortError") {
-      status.textContent = "Analysis cancelled.";
+      status.textContent = "Stopped. Press “Find cuts” to start again from the beginning.";
     } else {
-      status.textContent = `Analysis failed: ${error.message}`;
       throw error;
     }
   } finally {
@@ -662,54 +873,123 @@ async function runAnalysis() {
   }
 }
 
-videoFile.addEventListener("change", () => {
-  currentOutput = null;
-  currentResultFps = null;
-  currentRunSettings = null;
-  resultsOverview.reset();
-  reviewWorkspace.reset();
-  resultsSection.hidden = true;
-  boundaryReview.hidden = true;
-  compareRun.replaceChildren(new Option("No comparison", ""));
+function formatSize(bytes) {
+  return bytes < 1_000_000
+    ? `${Math.max(1, Math.round(bytes / 1000))} kB`
+    : `${(bytes / 1_000_000).toFixed(1)} MB`;
+}
+
+function showVideoProblem(message) {
+  videoReady = false;
+  playerSection.hidden = true;
+  videoMeta.classList.add("problem");
+  videoMeta.textContent = message;
+  if (workerReady) {
+    status.textContent = "Choose another video to continue.";
+  }
+  updateRunState();
+}
+
+// Loads a video into the player and resolves to true once its first picture is on screen.
+async function selectVideo(file) {
+  const generation = ++selectionGeneration;
+  clearResults();
+  selectedFile = file ?? null;
+  videoReady = false;
+  videoMeta.classList.remove("problem");
   if (objectUrl) {
     URL.revokeObjectURL(objectUrl);
     objectUrl = null;
   }
-  const file = videoFile.files?.[0];
+  refreshSavedRuns();
   if (!file) {
     video.removeAttribute("src");
+    playerSection.hidden = true;
     videoMeta.textContent = "No video selected.";
     updateRunState();
-    return;
+    return false;
   }
+
   objectUrl = URL.createObjectURL(file);
+  playerSection.hidden = false;
+  videoMeta.textContent = `Opening ${file.name}…`;
+  updateRunState();
+  const firstFrame = waitForFirstVideoFrame(video);
   video.src = objectUrl;
   video.load();
-  videoMeta.textContent = `${file.name} · ${(file.size / (1024 * 1024)).toFixed(1)} MiB · reading local metadata…`;
-  refreshSavedRuns();
-  updateRunState();
-});
-
-video.addEventListener("loadedmetadata", () => {
-  const file = videoFile.files?.[0];
-  if (!file) {
-    return;
+  try {
+    await firstFrame;
+  } catch (_error) {
+    if (generation === selectionGeneration) {
+      showVideoProblem(
+        `This browser cannot play “${file.name}”. MP4 with H.264 and WebM work in most browsers. Convert the file, or use the command-line tool.`,
+      );
+    }
+    return false;
   }
-  videoMeta.textContent = `${file.name} · ${video.videoWidth}×${video.videoHeight} · ${formatDuration(
-    video.duration,
-  )} · ${(file.size / (1024 * 1024)).toFixed(1)} MiB`;
+  if (generation !== selectionGeneration) {
+    return false;
+  }
+  if (!video.videoWidth || !video.videoHeight) {
+    showVideoProblem(
+      `“${file.name}” has no pictures this browser can show. It may be a sound file, or use a video format the browser does not know.`,
+    );
+    return false;
+  }
+  if (!Number.isFinite(video.duration) || video.duration <= 0) {
+    showVideoProblem(
+      `“${file.name}” does not say how long it is, so it cannot be checked here. Saving it again with a video editor usually fixes that.`,
+    );
+    return false;
+  }
+  videoReady = true;
+  videoMeta.textContent = `${file.name} · ${formatClock(video.duration)} · ${video.videoWidth}×${
+    video.videoHeight
+  } · ${formatSize(file.size)}`;
+  if (workerReady) {
+    status.textContent = "Ready. Press “Find cuts”.";
+  }
+  updateRunState();
+  return true;
+}
+
+function reportFailure(error) {
+  status.textContent = `This did not work: ${error.message}`;
+  console.error(error);
+}
+
+videoFile.addEventListener("change", () => void selectVideo(videoFile.files?.[0]));
+
+useSampleButton.addEventListener("click", async () => {
+  useSampleButton.disabled = true;
+  try {
+    const response = await fetch(SAMPLE_CLIP_URL);
+    if (!response.ok) {
+      throw new Error(`the server answered ${response.status}`);
+    }
+    const blob = await response.blob();
+    videoFile.value = "";
+    // A fixed date lets a kept result or session file recognise the clip on the next visit.
+    const file = new File([blob], "sample-clip.webm", { type: "video/webm", lastModified: 0 });
+    if (await selectVideo(file)) {
+      await runAnalysis();
+    }
+  } catch (error) {
+    reportFailure(error);
+  } finally {
+    updateRunState();
+  }
 });
 
-video.addEventListener("error", () => {
-  videoMeta.textContent = "This browser could not decode the selected video file.";
+resetSettingsButton.addEventListener("click", () => {
+  detector.value = "content";
+  analysisFps.value = String(DEFAULT_ANALYSIS_FPS);
+  maxDimension.value = String(DEFAULT_MAX_DIMENSION);
+  renderDetectorControls({ resetCommon: true }).then(scheduleSettingsSave).catch(reportFailure);
 });
 
 detector.addEventListener("change", () => {
-  renderDetectorControls({ resetCommon: true })
-    .then(scheduleSettingsSave)
-    .catch((error) => {
-      status.textContent = `Unable to load detector defaults: ${error.message}`;
-    });
+  renderDetectorControls({ resetCommon: false }).then(scheduleSettingsSave).catch(reportFailure);
 });
 
 for (const element of [analysisFps, maxDimension, minSceneLen, minScenePolicy]) {
@@ -724,10 +1004,7 @@ detectorControls.addEventListener("input", scheduleSettingsSave);
 detectorControls.addEventListener("change", scheduleSettingsSave);
 
 runButton.addEventListener("click", () => {
-  runAnalysis().catch((error) => {
-    status.textContent = `Analysis failed: ${error.message}`;
-    console.error(error);
-  });
+  runAnalysis().catch(reportFailure);
 });
 
 cancelButton.addEventListener("click", () => activeAbortController?.abort());
@@ -748,7 +1025,11 @@ for (const exportRow of document.querySelectorAll(".export-row")) {
 
 document.querySelector(".review-actions").addEventListener("click", (event) => {
   const action = event.target.closest("button[data-review-action]")?.dataset.reviewAction;
-  if (action === "accept") {
+  if (action === "previous-cut") {
+    reviewWorkspace.seekCut(-1);
+  } else if (action === "next-cut") {
+    reviewWorkspace.seekCut(1);
+  } else if (action === "accept") {
     reviewWorkspace.acceptSelectedBoundary();
   } else if (action === "reject") {
     reviewWorkspace.rejectSelectedBoundary();
@@ -772,12 +1053,9 @@ boundaryRows.addEventListener("click", (event) => {
   if (!Number.isFinite(sample)) {
     return;
   }
-  video.pause();
-  video.currentTime = Math.min(
-    Math.max(0, video.duration - 0.001),
-    Math.max(0, presentedTimeForSample(sample, currentResultFps)),
-  );
-  video.scrollIntoView({ behavior: "smooth", block: "center" });
+  // Selecting it on the timeline also shows the pictures before and after.
+  reviewWorkspace.selectBoundary(sample);
+  scrollIntoView(playerSection, "start");
 });
 
 saveRunButton.addEventListener("click", () => {
@@ -787,13 +1065,15 @@ saveRunButton.addEventListener("click", () => {
   const id = globalThis.crypto?.randomUUID?.() ?? `run-${Date.now()}`;
   const snapshot = reviewWorkspace.snapshot({
     id,
-    label: `${currentRunSettings.detector} · ${new Date().toLocaleString()}`,
+    label: `${detector.selectedOptions[0].textContent.split(":")[0]}, threshold ${
+      currentRunSettings.detector_config.threshold
+    }, ${new Date().toLocaleString()}`,
     media: currentMediaFingerprint(),
     settings: currentRunSettings,
   });
   saveRunSnapshot(snapshot);
   refreshSavedRuns();
-  compareStatus.textContent = "Current detector run saved locally for later comparison.";
+  compareStatus.textContent = "Result kept in this browser. Now change the settings and find cuts again.";
 });
 
 compareRun.addEventListener("change", () => {
@@ -816,22 +1096,21 @@ importSessionFile.addEventListener("change", async () => {
       !imported.detector_snapshot ||
       !Array.isArray(imported.review?.decisions)
     ) {
-      throw new Error("Unsupported or incomplete workbench session file.");
+      throw new Error("it was not saved by this page, or it is incomplete");
     }
     await applySettings(imported.settings);
     saveWorkbenchSettings(captureSettings());
-    currentOutput = null;
-    currentResultFps = null;
-    currentRunSettings = null;
-    resultsOverview.reset();
-    reviewWorkspace.reset();
-    resultsSection.hidden = true;
-    boundaryReview.hidden = true;
+    clearResults();
+    updateRunState();
     pendingImportedSession = imported;
-    status.textContent =
-      "Workbench session settings imported. Analyze the matching local video with these exact settings to restore review decisions against the correct detector result.";
+    const name = imported.media?.name;
+    status.textContent = `Session opened. Choose ${
+      name ? `“${name}”` : "the same video"
+    } and press “Find cuts” without changing the settings; your edits then come back.`;
   } catch (error) {
-    status.textContent = `Unable to import workbench session: ${error.message}`;
+    status.textContent = `This session file could not be opened: ${
+      error instanceof SyntaxError ? "it is not a JSON file" : error.message
+    }.`;
   }
 });
 
@@ -847,13 +1126,15 @@ async function initialize() {
     const ready = await analysis.ready();
     workerReady = ready?.abi === 2;
     if (!workerReady) {
-      throw new Error(`Unsupported SceneDetect worker ABI ${ready?.abi ?? "unknown"}.`);
+      throw new Error(`unsupported detector version ${ready?.abi ?? "unknown"}`);
     }
     await applySettings(loadWorkbenchSettings());
     settingsHydrated = true;
-    status.textContent = "SceneDetect WebAssembly worker loaded. Choose a local video to begin.";
+    status.textContent = videoReady
+      ? "Ready. Press “Find cuts”."
+      : "Choose a video, or try the sample clip.";
   } catch (error) {
-    status.textContent = `Unable to load SceneDetect WebAssembly worker: ${error.message}`;
+    status.textContent = `The detector could not be loaded, so this page cannot find cuts right now. Reload the page to try again. (${error.message})`;
     console.error(error);
   } finally {
     updateMinSceneTime();

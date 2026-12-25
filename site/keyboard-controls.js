@@ -18,15 +18,15 @@ export const DEFAULT_KEY_BINDINGS = Object.freeze({
 });
 
 const LABELS = Object.freeze({
-  previous_boundary: "Previous boundary",
-  next_boundary: "Next boundary",
+  previous_boundary: "Previous cut or close call",
+  next_boundary: "Next cut or close call",
   previous_scene: "Previous scene",
   next_scene: "Next scene",
   play_pause: "Play / pause",
-  accept_boundary: "Accept selected boundary",
-  reject_boundary: "Reject selected boundary",
-  add_cut: "Add cut at playhead",
-  merge_next: "Merge selected scene with next",
+  accept_boundary: "Count selected as a cut",
+  reject_boundary: "Mark selected as not a cut",
+  add_cut: "Add a cut at the player position",
+  merge_next: "Join scene with the one after",
   zoom_in: "Zoom timeline in",
   zoom_out: "Zoom timeline out",
 });
@@ -246,7 +246,7 @@ export function createKeyboardController({ container, actions }) {
       notice.className = "keyboard-unavailable";
       notice.setAttribute("role", "status");
       notice.textContent =
-        "Keyboard shortcuts are unavailable: the shared input-bindings runtime could not be loaded.";
+        "Keyboard shortcuts are unavailable right now, because a file they need could not be loaded. Everything also works with the buttons.";
       container.prepend(notice);
     });
 

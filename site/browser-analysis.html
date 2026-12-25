@@ -3,106 +3,234 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>How browser analysis works · scenedetect-rs</title>
+    <title>How it works · scenedetect-rs</title>
     <meta
       name="description"
-      content="How the scenedetect-rs browser workbench decodes local video, samples frames, and runs Rust scene detection through WebAssembly."
+      content="How scenedetect-rs finds the cuts in a video, which detector to use, and what the browser version cannot do."
     />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="How it works · scenedetect-rs" />
+    <meta
+      property="og:description"
+      content="How scenedetect-rs finds the cuts in a video, which detector to use, and what the browser version cannot do."
+    />
+    <meta
+      property="og:url"
+      content="https://moritzbrantner.github.io/scenedetect-rs/browser-analysis.html"
+    />
+    <meta
+      property="og:image"
+      content="https://moritzbrantner.github.io/scenedetect-rs/assets/social-preview.png"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="stylesheet" href="styles.css" />
-    <link rel="stylesheet" href="workbench.css" />
   </head>
-  <body class="explanation-page">
-    <header class="site-header" aria-label="Project navigation">
+  <body class="project-page">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-header">
       <a class="brand" href="index.html">scenedetect-rs</a>
-      <nav aria-label="Primary navigation">
-        <a href="workbench.html">Workbench</a>
-        <a href="capabilities.html">Capabilities</a>
-        <a href="quality.html">Quality</a>
-        <a href="benchmarks.html">Benchmarks</a>
+      <nav aria-label="Main">
+        <a href="workbench.html">Try it</a>
+        <a href="capabilities.html">Features</a>
+        <a href="quality.html">Accuracy</a>
+        <a href="benchmarks.html">Speed</a>
         <a aria-current="page" href="browser-analysis.html">How it works</a>
-        <a href="https://github.com/moritzbrantner/scenedetect-rs">Source</a>
+        <a href="https://github.com/moritzbrantner/scenedetect-rs">GitHub</a>
       </nav>
     </header>
 
-    <main>
-      <article class="explanation-shell">
-        <a class="explanation-back" href="workbench.html">← Back to browser workbench</a>
-        <header class="explanation-header">
-          <p class="eyebrow">Browser analysis</p>
-          <h1>How SceneDetect runs locally in the browser</h1>
-          <p class="explanation-lede">
-            The workbench is a static GitHub Pages application. It uses the browser for media decode
-            and Rust compiled to WebAssembly for scene-detection semantics. The selected video is not
-            uploaded to a server.
+    <main id="main">
+      <section class="reference-hero" aria-labelledby="how-title">
+        <div class="project-shell">
+          <h1 id="how-title">How it finds the cuts</h1>
+          <p class="project-lede">
+            It compares each picture with the one before. Where the difference is large enough, one
+            scene ends and the next begins.
           </p>
-        </header>
-
-        <div class="explanation-content">
-          <section aria-labelledby="local-media-heading">
-            <h2 id="local-media-heading">Local media stays local</h2>
-            <p>
-              Selecting a video creates a browser-local object URL. The page reads and decodes that
-              file on the current device. No application server receives the media, and the static
-              site does not need an upload endpoint to perform detection.
-            </p>
-          </section>
-
-          <section aria-labelledby="sampling-heading">
-            <h2 id="sampling-heading">The browser owns decode and sampling</h2>
-            <p>
-              The main browser thread owns the <code>&lt;video&gt;</code> element, seek/presentation
-              synchronization, canvas reads, and sampling cadence. RGB buffers are transferred to a
-              module worker, so the WebAssembly session and Rust export generation do not run on the
-              UI thread.
-            </p>
-          </section>
-
-          <section aria-labelledby="rust-heading">
-            <h2 id="rust-heading">Rust owns scene-detection semantics</h2>
-            <p>
-              Detector defaults, scene scores, thresholds, adaptive windows, fade handling, minimum
-              scene length, scene construction, boundary-review status, and detector exports come from
-              <code>scenedetect-core</code>. The browser supplies sampled pixels and presents results;
-              it does not reimplement detector decisions.
-            </p>
-          </section>
-
-          <section aria-labelledby="presentation-heading">
-            <h2 id="presentation-heading">Sampling follows presented video frames</h2>
-            <p>
-              When available, the media adapter waits for
-              <code>requestVideoFrameCallback()</code> after a seek so canvas reads follow a frame
-              actually presented by the browser. The presented media timestamp travels with the RGB
-              sample through the WebAssembly session and returns in the result, so the timeline can
-              retain both sampled-frame indexes and browser media time.
-            </p>
-          </section>
-
-          <section aria-labelledby="review-heading">
-            <h2 id="review-heading">Human review is separate evidence</h2>
-            <p>
-              Manual cuts, rejected candidates, and scene merges are stored as browser-owned review
-              decisions. They derive a reviewed scene list without mutating the immutable Rust detector
-              result. Saved run comparisons likewise compare detector boundaries without changing them.
-            </p>
-          </section>
-
-          <section aria-labelledby="limits-heading">
-            <h2 id="limits-heading">What this browser path does not claim</h2>
-            <p>
-              Browser presentation timestamps improve timeline fidelity, but the workbench does not claim native
-              FFmpeg frame-exact decoding or complete variable-frame-rate parity. It
-              preserves the media times of the browser-presented samples it actually analyzed. Native
-              decode parity remains a separate concern from the WebAssembly detector itself.
-            </p>
-          </section>
+          <p class="page-links">
+            <a href="#detectors">Which detector to use</a>
+            <a href="#browser">In the browser</a>
+            <a href="#limits">Limits</a>
+            <a href="#technical">Technical details</a>
+          </p>
         </div>
-      </article>
+      </section>
+
+      <section id="steps" aria-labelledby="steps-heading">
+        <div class="project-shell">
+          <h2 id="steps-heading">Three steps</h2>
+          <ol class="plain-steps">
+            <li>
+              <h3>Take pictures</h3>
+              <p>
+                The command-line tool looks at every frame. The browser version looks at 6 pictures per
+                second, unless you change that.
+              </p>
+            </li>
+            <li>
+              <h3>Score the change</h3>
+              <p>Each picture gets a number: how much it differs from the one before.</p>
+            </li>
+            <li>
+              <h3>Mark the cuts</h3>
+              <p>
+                A score at or above the threshold is a cut, unless it comes too soon after the last
+                one.
+              </p>
+            </li>
+          </ol>
+
+          <figure class="score-graph">
+            <svg viewBox="0 -30 900 238" role="img" aria-labelledby="graph-title">
+              <title id="graph-title">
+                Scores of the 150 pictures of the sample clip. Four stretches rise above the threshold
+                of 27 and become cuts, at 5, 9, 16.5 and 21 seconds. At 13 seconds a score of 24 stays
+                just below it.
+              </title>
+              <path d="M0 170.5H900" stroke="#aeb5ad" />
+              <path
+                fill="#a9b8ad"
+                d="M469 170v-46h4v46zM727 170v-19h4v19zM733 170v-32h4v32zM739 170v-27h4v27zM745 170v-22h4v22zM751 170v-45h4v45zM775 170v-30h4v30zM781 170v-23h4v23zM787 170v-37h4v37zM793 170v-29h4v29z"
+              />
+              <path
+                fill="#174e45"
+                d="M181 170v-137h4v137zM325 170v-156h4v156zM595 170v-89h4v89zM757 170v-131h4v131zM763 170v-82h4v82zM769 170v-60h4v60z"
+              />
+              <path d="M0 119H900" stroke="#b25b2c" stroke-width="2" stroke-dasharray="8 6" />
+              <g fill="#18201f" font-size="17" font-family="inherit">
+                <text x="0" y="110">threshold</text>
+                <text x="183" y="24" text-anchor="middle">cut</text>
+                <text x="327" y="6" text-anchor="middle">cut</text>
+                <text x="597" y="72" text-anchor="middle">cut</text>
+                <text x="759" y="30" text-anchor="middle">cut</text>
+                <text x="471" y="112" text-anchor="middle">close call</text>
+                <text x="0" y="202">0:00</text>
+                <text x="900" y="202" text-anchor="end">0:25</text>
+              </g>
+            </svg>
+            <figcaption>
+              The real scores of the sample clip, with the Content detector. The group at 0:21 is a
+              fade: several pictures pass the threshold, but only the first counts.
+              <a href="workbench.html">Try other thresholds yourself</a>
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section id="detectors" aria-labelledby="detectors-heading">
+        <div class="project-shell">
+          <div class="section-heading">
+            <h2 id="detectors-heading">Which detector to use</h2>
+            <p>Start with Content. Change to another one if it misses cuts or finds false ones.</p>
+          </div>
+          <div class="table-frame compact-table">
+            <table class="stack-table">
+              <thead>
+                <tr>
+                  <th scope="col">Detector</th>
+                  <th scope="col">Good for</th>
+                  <th scope="col">What it compares</th>
+                  <th scope="col">Default threshold</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td data-label="Detector"><strong>Content</strong></td>
+                  <td data-label="Good for">Hard cuts</td>
+                  <td data-label="What it compares">Colour and brightness of each picture and the one before</td>
+                  <td data-label="Default threshold">27</td>
+                </tr>
+                <tr>
+                  <td data-label="Detector"><strong>Adaptive</strong></td>
+                  <td data-label="Good for">Cuts between shots with much movement</td>
+                  <td data-label="What it compares">The Content score with the scores just before and after it</td>
+                  <td data-label="Default threshold">3 times its surroundings</td>
+                </tr>
+                <tr>
+                  <td data-label="Detector"><strong>Threshold</strong></td>
+                  <td data-label="Good for">Fades to and from black</td>
+                  <td data-label="What it compares">The average brightness with a fixed value</td>
+                  <td data-label="Default threshold">12 of 255</td>
+                </tr>
+                <tr>
+                  <td data-label="Detector"><strong>Histogram</strong></td>
+                  <td data-label="Good for">Cuts where the brightness changes</td>
+                  <td data-label="What it compares">How many bright and dark areas there are, wherever they are</td>
+                  <td data-label="Default threshold">0.05</td>
+                </tr>
+                <tr>
+                  <td data-label="Detector"><strong>Perceptual hash</strong></td>
+                  <td data-label="Good for">Cuts where the shapes change but the colours do not</td>
+                  <td data-label="What it compares">A small fingerprint of the shapes</td>
+                  <td data-label="Default threshold">0.395</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="browser" aria-labelledby="browser-heading">
+        <div class="project-shell project-split">
+          <div>
+            <h2 id="browser-heading">In the browser</h2>
+            <p>
+              Your video is not uploaded. The page opens the file on your device, steps through it in
+              the player and compares the pictures there. Settings and results you choose to keep are
+              stored in this browser only.
+            </p>
+            <p>
+              Corrections you make, such as removing a cut, are kept apart from what the detector
+              found. You can undo them at any time.
+            </p>
+            <p><a href="workbench.html">Try it with your video or the sample clip</a></p>
+          </div>
+          <div id="limits">
+            <h2>Limits of the browser version</h2>
+            <ul>
+              <li>It opens only the formats your browser can play.</li>
+              <li>
+                It checks some pictures, not every frame, so a cut can be marked slightly late: at 6
+                pictures per second, up to 0.17 seconds.
+              </li>
+              <li>
+                Its times can differ a little from the command-line tool, above all for video with a
+                changing frame rate.
+              </li>
+            </ul>
+            <p>For exact frames, use the <a href="index.html#install">command-line tool</a>.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="technical" aria-labelledby="technical-heading">
+        <div class="project-shell narrow-shell">
+          <h2 id="technical-heading">Technical details</h2>
+          <p>
+            The browser version runs the same detector code as the command-line tool: the Rust crate
+            <code>scenedetect-core</code>, compiled to WebAssembly and run in a worker, so the page
+            stays usable meanwhile. The page itself only reads the pictures and shows the result.
+          </p>
+          <p>
+            After each jump in the video the page waits with
+            <code>requestVideoFrameCallback()</code> until the browser really shows the new picture,
+            then reads it from a canvas. The time the browser reports for that picture is kept with
+            its score, and the scene times come from it. Browsers without that function use two
+            animation frames instead.
+          </p>
+          <p>
+            The command-line tool reads video with FFmpeg. The browser version does not claim native
+            FFmpeg decoding or exact frame numbers. How closely the detectors follow PySceneDetect is
+            on the <a href="quality.html">Accuracy</a> page.
+          </p>
+        </div>
+      </section>
     </main>
 
     <footer class="site-footer">
-      <span>scenedetect-rs browser workbench</span>
-      <span>Video processing stays on this device</span>
+      <span>scenedetect-rs, MIT licence</span>
+      <a href="https://github.com/moritzbrantner/scenedetect-rs/issues">Report a problem</a>
     </footer>
   </body>
 </html>

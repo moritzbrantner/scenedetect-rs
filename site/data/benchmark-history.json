@@ -4,17 +4,17 @@
   "snapshots": [
     {
       "id": "generated-2026-09-10",
-      "label": "September 10, 2026 · generated corpus",
+      "label": "September 2026: generated clips, all five detectors",
       "path": "generated-benchmarks-2026-09-10.json",
       "evidence_class": "current-generated",
-      "description": "Current deterministic generated-corpus comparison across all five supported Detector families on a named GitHub-hosted runner."
+      "description": "Five very short clips made by a script, on a GitHub Actions machine with Ubuntu."
     },
     {
       "id": "local-2026-06-19",
-      "label": "June 19, 2026 · generated + local real video",
+      "label": "June 2026: generated clips and real video",
       "path": "benchmarks-2026-06-19.json",
       "evidence_class": "historical-local",
-      "description": "Historical local snapshot with three generated cases plus three real-video content cases. Preserved with its original machine and dirty-candidate provenance."
+      "description": "Three generated clips and three excerpts of a real video, on a local computer, with a development version."
     }
   ]
 }

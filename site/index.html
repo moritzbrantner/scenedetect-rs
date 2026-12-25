@@ -3,187 +3,231 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>scenedetect-rs · Rust scene detection</title>
+    <title>scenedetect-rs · Find the cuts in a video</title>
     <meta
       name="description"
-      content="Rust scene detection built around reusable Detection Stats, local WebAssembly analysis, verified capabilities, quality evidence, and immutable benchmark snapshots."
+      content="A command-line tool that lists where each shot in a video starts and ends. Accepts PySceneDetect commands. Try it in your browser first."
     />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="scenedetect-rs · Find the cuts in a video" />
+    <meta
+      property="og:description"
+      content="A command-line tool that lists where each shot in a video starts and ends. Accepts PySceneDetect commands. Try it in your browser first."
+    />
+    <meta property="og:url" content="https://moritzbrantner.github.io/scenedetect-rs/" />
+    <meta
+      property="og:image"
+      content="https://moritzbrantner.github.io/scenedetect-rs/assets/social-preview.png"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body class="project-page">
-    <header class="site-header" aria-label="Project navigation">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-header">
       <a class="brand" aria-current="page" href="index.html">scenedetect-rs</a>
-      <nav aria-label="Primary navigation">
-        <a href="workbench.html">Workbench</a>
-        <a href="capabilities.html">Capabilities</a>
-        <a href="quality.html">Quality</a>
-        <a href="benchmarks.html">Benchmarks</a>
+      <nav aria-label="Main">
+        <a href="workbench.html">Try it</a>
+        <a href="capabilities.html">Features</a>
+        <a href="quality.html">Accuracy</a>
+        <a href="benchmarks.html">Speed</a>
         <a href="browser-analysis.html">How it works</a>
-        <a href="https://github.com/moritzbrantner/scenedetect-rs">Source</a>
+        <a href="https://github.com/moritzbrantner/scenedetect-rs">GitHub</a>
       </nav>
     </header>
 
-    <main>
+    <main id="main">
       <section class="project-hero" aria-labelledby="project-title">
         <div class="project-shell project-hero-layout">
           <div>
-            <p class="eyebrow">Rust scene detection · CLI + WebAssembly</p>
-            <h1 id="project-title">Detect once. Reuse the evidence.</h1>
+            <h1 id="project-title">Find the cuts in a video</h1>
             <p class="project-lede">
-              <code>scenedetect-rs</code> is a Rust reimplementation and expansion of PySceneDetect.
-              Its native workflow treats reusable Detection Stats as the canonical result of scene
-              detection, while compatibility commands remain available as a verified parity seam.
+              <code>scenedetect-rs</code> goes through a video and lists every shot with its start and
+              end time. It is a command-line tool that also accepts PySceneDetect commands, and you
+              can try it in your browser without installing anything.
             </p>
             <div class="project-actions">
-              <a class="button primary" href="workbench.html">Run in browser</a>
-              <a class="button secondary" href="capabilities.html">See capabilities</a>
-              <a class="button secondary" href="quality.html">See quality evidence</a>
+              <a class="button primary" href="workbench.html">Try it in your browser</a>
+              <a class="button secondary" href="#install">Install the tool</a>
             </div>
           </div>
-          <aside class="project-principle" aria-label="Browser execution boundary">
-            <p class="eyebrow">Browser boundary</p>
-            <p>
-              Selected media stays local. The browser owns decode and sampling; Rust compiled to
-              WebAssembly owns Detector semantics. The browser surface does not pretend to be native
-              FFmpeg decode.
-            </p>
-            <a href="browser-analysis.html">Read how browser analysis works</a>
-          </aside>
+          <figure class="filmstrip">
+            <ol>
+              <li>
+                <img src="assets/sample-scene-1.webp" alt="Green hills by day" width="480" height="270" />
+                <span><b>Scene 1, </b>0:00</span>
+              </li>
+              <li>
+                <img src="assets/sample-scene-2.webp" alt="A city at night" width="480" height="270" />
+                <span><b>Scene 2, </b>0:05</span>
+              </li>
+              <li>
+                <img src="assets/sample-scene-3.webp" alt="A sailing boat at sea" width="480" height="270" />
+                <span><b>Scene 3, </b>0:09</span>
+              </li>
+              <li>
+                <img src="assets/sample-scene-4.webp" alt="Green hills by day" width="480" height="270" />
+                <span><b>Scene 4, </b>0:16.5</span>
+              </li>
+              <li>
+                <img src="assets/sample-scene-5.webp" alt="A desert" width="480" height="270" />
+                <span><b>Scene 5, </b>0:21</span>
+              </li>
+            </ol>
+            <figcaption>
+              The result for the 25-second sample clip, with the default settings in the browser.
+            </figcaption>
+          </figure>
         </div>
       </section>
 
-      <section aria-labelledby="workflow-heading">
+      <section aria-labelledby="uses-heading">
         <div class="project-shell">
-          <div class="section-heading">
-            <p class="eyebrow">Native workflow</p>
-            <h2 id="workflow-heading">Detection is a reusable data boundary</h2>
-            <p>
-              Run a Detector once to produce canonical Detection Stats, then derive the views and
-              formats a caller needs. Exact Media Time is a separate timing-aware projection rather
-              than hidden mutation of Detector truth.
-            </p>
-          </div>
-
-          <div class="workflow-sequence" aria-label="Native SceneDetect workflow">
-            <div>
-              <span>01</span>
-              <strong>Detect</strong>
-              <p>Decode frames and write <code>input.scenedetect.json</code>.</p>
-            </div>
-            <div>
-              <span>02</span>
-              <strong>Inspect or render</strong>
-              <p>Reuse matching Detection Stats for scenes, stats, HTML, and boundary review.</p>
-            </div>
-            <div>
-              <span>03</span>
-              <strong>Project exact timing when needed</strong>
-              <p>Render a Scene Timeline with rational Media Time endpoints.</p>
-            </div>
-          </div>
+          <h2 id="uses-heading">What you get</h2>
+          <ul class="plain-steps">
+            <li>
+              <h3>A list of scenes</h3>
+              <p>
+                Number, start, end and length of each shot, as CSV for a spreadsheet, JSON for a
+                program, or a web page.
+              </p>
+            </li>
+            <li>
+              <h3>A score for every picture</h3>
+              <p>
+                The tool saves how much each picture differs from the one before, so you can see why
+                a cut was found and make other lists without reading the video again.
+              </p>
+            </li>
+            <li>
+              <h3>Five ways to look for cuts</h3>
+              <p>
+                For hard cuts, moving shots, fades to black, brightness changes and shape changes.
+                <a href="browser-analysis.html#detectors">Which one to use</a>
+              </p>
+            </li>
+          </ul>
         </div>
       </section>
 
-      <section aria-labelledby="quickstart-heading">
+      <section id="install" aria-labelledby="install-heading">
         <div class="project-shell project-split">
           <div class="section-heading">
-            <p class="eyebrow">Quick start</p>
-            <h2 id="quickstart-heading">A small CLI surface around explicit artifacts</h2>
+            <h2 id="install-heading">Install</h2>
             <p>
-              Content, Adaptive, Threshold, Histogram, and Perceptual Hash Detectors are available in
-              the native workflow and through the current PySceneDetect v0.7 compatibility surface.
+              There is no ready-made download yet; Rust builds the tool from its source. You need
+              <a href="https://rustup.rs/">Rust</a> 1.95 or newer, and
+              <a href="https://ffmpeg.org/download.html">FFmpeg</a> with <code>ffmpeg</code> and
+              <code>ffprobe</code> on your path. It then reads every format your FFmpeg reads.
             </p>
           </div>
-          <div class="code-stack" aria-label="CLI examples">
-            <pre><code>scenedetect-rs detect content -i input.mp4</code></pre>
-            <pre><code>scenedetect-rs render scenes -i input.mp4
-scenedetect-rs render stats -i input.mp4 --csv</code></pre>
-            <pre><code>scenedetect-rs render timeline -i input.mp4</code></pre>
+          <div class="code-stack">
+            <pre tabindex="0"><code>cargo install --locked \
+  --git https://github.com/moritzbrantner/scenedetect-rs \
+  scenedetect-cli</code></pre>
+          </div>
+        </div>
+      </section>
+
+      <section id="use" aria-labelledby="use-heading">
+        <div class="project-shell project-split">
+          <div class="section-heading">
+            <h2 id="use-heading">Use</h2>
+            <p>
+              Look for cuts once, then save the result in the forms you need. Only the first and the
+              last command read the video.
+            </p>
+            <p>
+              All options are in the
+              <a href="https://github.com/moritzbrantner/scenedetect-rs/blob/main/README.md">README</a>,
+              and in <code>scenedetect-rs --help</code>.
+            </p>
+          </div>
+          <div class="code-stack">
+            <p class="code-label">Find the cuts. Writes <code>input.scenedetect.json</code>.</p>
+            <pre tabindex="0"><code>scenedetect-rs detect content -i input.mp4</code></pre>
+            <p class="code-label">Save the scene list, the scores, or a web page.</p>
+            <pre tabindex="0"><code>scenedetect-rs render scenes -i input.mp4
+scenedetect-rs render stats -i input.mp4 --csv
+scenedetect-rs render html -i input.mp4</code></pre>
+            <p class="code-label">Save exact times, also for video with a changing frame rate.</p>
+            <pre tabindex="0"><code>scenedetect-rs render timeline -i input.mp4</code></pre>
+          </div>
+        </div>
+      </section>
+
+      <section id="pyscenedetect" aria-labelledby="compatibility-heading">
+        <div class="project-shell project-split">
+          <div class="section-heading">
+            <h2 id="compatibility-heading">Coming from PySceneDetect?</h2>
+            <p>
+              The commands <code>detect-content</code>, <code>detect-adaptive</code>,
+              <code>detect-threshold</code>, <code>detect-hist</code> and
+              <code>detect-hash</code> of version 0.7 work here too, together with
+              <code>list-scenes</code>. The order matters: general options first, then the detector,
+              then the output.
+            </p>
+            <p><a href="capabilities.html">What is supported and what is not</a></p>
+          </div>
+          <div class="code-stack">
+            <pre tabindex="0"><code>scenedetect-rs -i input.mp4 --output out \
+  detect-content list-scenes</code></pre>
+            <pre tabindex="0"><code>scenedetect-rs -i input.mp4 \
+  detect-adaptive --threshold 3 list-scenes</code></pre>
           </div>
         </div>
       </section>
 
       <section aria-labelledby="reference-heading">
         <div class="project-shell">
-          <div class="section-heading">
-            <p class="eyebrow">Project reference</p>
-            <h2 id="reference-heading">Follow the evidence, not a feature counter</h2>
-            <p>
-              Capability, quality, performance, and product interaction are deliberately separate.
-              Each reference surface points back to the repository evidence that supports its claims.
-            </p>
-          </div>
-
+          <h2 id="reference-heading">Can I rely on it?</h2>
           <div class="reference-list">
-            <a href="capabilities.html">
-              <span>Capabilities</span>
-              <strong>Machine-readable supported behavior, required parity evidence, ownership, and explicit limits.</strong>
-              <span aria-hidden="true">→</span>
-            </a>
             <a href="quality.html">
-              <span>Quality</span>
-              <strong>Deterministic Reference Oracle agreement, boundary divergences, tolerances, and reproduction commands.</strong>
+              <span>Accuracy</span>
+              <strong>It found the same cuts as PySceneDetect 0.7 in all 8 generated test clips.</strong>
               <span aria-hidden="true">→</span>
             </a>
             <a href="benchmarks.html">
-              <span>Benchmarks</span>
-              <strong>Immutable timing snapshots with Candidate, Reference Oracle, corpus, machine, and method attached.</strong>
+              <span>Speed</span>
+              <strong
+                >Over 8 times as fast as PySceneDetect 0.7 on very short test clips; up to 1.2 times on
+                real video.</strong
+              >
               <span aria-hidden="true">→</span>
             </a>
-            <a href="workbench.html">
-              <span>Browser workbench</span>
-              <strong>Run all five Rust Detector implementations against locally decoded video and review the result.</strong>
-              <span aria-hidden="true">→</span>
-            </a>
-            <a href="browser-analysis.html">
-              <span>Browser architecture</span>
-              <strong>Understand the decode, sampling, worker, WebAssembly, and human-review ownership boundaries.</strong>
+            <a href="capabilities.html">
+              <span>Features</span>
+              <strong>What works, what is tested, and what the browser version cannot do.</strong>
               <span aria-hidden="true">→</span>
             </a>
           </div>
-        </div>
-      </section>
 
-      <section aria-labelledby="compatibility-heading">
-        <div class="project-shell project-split">
-          <div class="section-heading">
-            <p class="eyebrow">Compatibility seam</p>
-            <h2 id="compatibility-heading">PySceneDetect-compatible commands remain available</h2>
+          <details class="technical">
+            <summary>Technical details</summary>
             <p>
-              The parity surface currently covers <code>detect-content</code>,
-              <code>detect-adaptive</code>, <code>detect-threshold</code>, <code>detect-hist</code>,
-              and <code>detect-hash</code>. Supported behavior is projected from the machine-readable
-              capability manifest and checked against required parity cases.
+              The file with all scores is called Detection Stats. It records the detector, its
+              settings and the score of every frame. Scene lists, reports and the timeline are made
+              from it and never change it. A Scene Timeline adds exact times as whole ticks of the
+              video’s own time base, so nothing is rounded.
             </p>
-          </div>
-          <div class="code-stack" aria-label="PySceneDetect-compatible CLI examples">
-            <pre><code>scenedetect-rs -i input.mp4 --output out detect-content list-scenes</code></pre>
-            <pre><code>scenedetect-rs -i input.mp4 detect-adaptive --threshold 3 list-scenes</code></pre>
-          </div>
-        </div>
-      </section>
-
-      <section aria-labelledby="source-heading">
-        <div class="project-shell narrow-shell">
-          <div class="section-heading">
-            <p class="eyebrow">Source and contribution</p>
-            <h2 id="source-heading">The repository remains the authority</h2>
-          </div>
-          <p>
-            Read the <a href="https://github.com/moritzbrantner/scenedetect-rs/blob/main/README.md">README</a>
-            for usage, the
-            <a href="https://github.com/moritzbrantner/scenedetect-rs/blob/main/CONTRIBUTING.md">contribution contract</a>
-            for development workflow, and
-            <a href="https://github.com/moritzbrantner/scenedetect-rs/issues">GitHub Issues</a>
-            for planned work.
-          </p>
+            <p>
+              The names used in the code and the files are explained in the
+              <a href="https://github.com/moritzbrantner/scenedetect-rs/blob/main/README.md#vocabulary"
+                >README</a
+              >. To change something, start with the
+              <a href="https://github.com/moritzbrantner/scenedetect-rs/blob/main/CONTRIBUTING.md"
+                >contributing guide</a
+              >.
+            </p>
+          </details>
         </div>
       </section>
     </main>
 
     <footer class="site-footer">
-      <span>scenedetect-rs</span>
-      <span>MIT licensed</span>
+      <span>scenedetect-rs, MIT licence</span>
+      <a href="https://github.com/moritzbrantner/scenedetect-rs/issues">Report a problem</a>
     </footer>
   </body>
 </html>

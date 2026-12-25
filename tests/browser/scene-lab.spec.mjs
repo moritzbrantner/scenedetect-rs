@@ -16,11 +16,13 @@ const contract = JSON.parse(
 );
 const fps = contract.workbench_defaults.analysis_fps;
 
-const WASM_READY = "SceneDetect WebAssembly worker loaded.";
+const WASM_READY = "Choose a video, or try the sample clip.";
 
 function parseClock(text) {
-  const [hours, minutes, seconds] = text.trim().split(":").map(Number);
-  return hours * 3600 + minutes * 60 + seconds;
+  return text
+    .trim()
+    .split(":")
+    .reduce((total, part) => total * 60 + Number(part), 0);
 }
 
 // Pages publishes a static site with no backend. The suite blocks every request
@@ -44,7 +46,7 @@ async function openLab(page) {
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
   await page.goto("/workbench.html");
-  await expect(page.getByRole("heading", { name: "Run SceneDetect in your browser" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Find the cuts in a video" })).toBeVisible();
   return pageErrors;
 }
 
@@ -52,7 +54,6 @@ async function analyzeFixture(page) {
   await expect(page.locator("#analysis-status")).toContainText(WASM_READY);
   // Before a video is chosen the run control must not look actionable.
   await expect(page.locator("#run-analysis")).toBeDisabled();
-  await expect(page.locator("#analysis-status")).toContainText("Choose a local video");
 
   await expect(page.locator("#detector")).toHaveValue(contract.workbench_defaults.detector);
   await expect(page.locator("#analysis-fps")).toHaveValue(String(fps));
@@ -62,10 +63,16 @@ async function analyzeFixture(page) {
   await expect(page.locator("#run-analysis")).toBeEnabled();
   await page.locator("#run-analysis").click();
   await expect(page.locator("#analysis-status")).toHaveText(
-    "Analysis complete. Timeline, review controls, and exports are ready.",
+    `Done: ${contract.expected.scene_count} scenes. The result is below.`,
     { timeout: 60_000 },
   );
   await expect(page.locator("#results")).toBeVisible();
+  // Less common tools are folded away; open them all so that the tests cover them too.
+  await page.evaluate(() => {
+    for (const details of document.querySelectorAll("#results details")) {
+      details.open = true;
+    }
+  });
 }
 
 test("the lab loads its Rust WASM worker and detects the fixture's hard cuts", async ({ page }) => {
@@ -74,43 +81,44 @@ test("the lab loads its Rust WASM worker and detects the fixture's hard cuts", a
 
   const { expected } = contract;
   await expect(page.locator("#result-summary")).toContainText(
-    `Rust detected ${expected.scene_count} scenes from ${expected.sample_count} browser-decoded samples at ${fps} fps.`,
+    `Checked ${expected.sample_count} pictures, ${fps} per second`,
   );
-  await expect(page.locator("#result-summary")).toContainText(
-    `${expected.sample_count} presented media timestamps were preserved`,
+  await expect(page.locator("#results-heading")).toHaveText(
+    `${expected.scene_count} scenes, ${expected.boundary_samples.length} cuts`,
   );
 
   await expect(page.locator("#scene-similarity-status")).toContainText(
-    `${expected.scene_count} selected scenes have pHash evidence.`,
+    `Compared ${expected.scene_count} of ${expected.scene_count} scenes`,
   );
 
-  // Scene List table: [scene, start sample, start time, end sample, end time, length].
+  // Scene List table: [scene, start, end, length]; the rows carry the sample numbers.
   const rows = page.locator("#scene-rows tr");
   await expect(rows).toHaveCount(expected.scene_count);
-  const cells = await rows.evaluateAll((trs) =>
-    trs.map((tr) => Array.from(tr.querySelectorAll("td"), (td) => td.textContent)),
+  const scenes = await rows.evaluateAll((trs) =>
+    trs.map((tr) => ({
+      start: Number(tr.dataset.startSample),
+      end: Number(tr.dataset.endSample),
+      startTime: tr.querySelectorAll("td")[1].textContent,
+    })),
   );
-  expect(cells.map((row) => Number(row[1]))).toEqual(expected.scene_start_samples);
+  expect(scenes.map((scene) => scene.start)).toEqual(expected.scene_start_samples);
   // Each Scene ends where the next one starts; the last one ends after the last sample.
-  for (let index = 0; index < cells.length - 1; index += 1) {
-    expect(Number(cells[index][3])).toBe(expected.scene_start_samples[index + 1]);
+  for (let index = 0; index < scenes.length - 1; index += 1) {
+    expect(scenes[index].end).toBe(expected.scene_start_samples[index + 1]);
   }
   // Boundary media times come from browser-presented frames: the first sampled
   // frame at or after each hard cut, i.e. within one sampling interval of it.
   contract.hard_cut_seconds.forEach((cut, index) => {
-    const startSeconds = parseClock(cells[index + 1][2]);
+    const startSeconds = parseClock(scenes[index + 1].startTime);
     expect(startSeconds).toBeGreaterThanOrEqual(cut - 0.001);
     expect(startSeconds).toBeLessThanOrEqual(cut + 1 / fps + 0.001);
   });
 
   // Rust boundary review ranks the accepted Scene Boundaries with their stats.
   await expect(page.locator("#boundary-review")).toBeVisible();
-  const candidates = await page.locator("#boundary-rows tr").evaluateAll((trs) =>
-    trs.map((tr) => Array.from(tr.querySelectorAll("td"), (td) => td.textContent)),
+  const accepted = await page.locator('#boundary-rows tr[data-status="accepted"]').evaluateAll((trs) =>
+    trs.map((tr) => ({ frame: Number(tr.dataset.sample), score: Number(tr.dataset.score) })),
   );
-  const accepted = candidates
-    .filter((row) => row[1] === "Accepted")
-    .map((row) => ({ frame: Number(row[3]), score: Number(row[5]) }));
   expect(accepted.map((entry) => entry.frame).sort((a, b) => a - b)).toEqual(
     expected.boundary_samples,
   );
@@ -124,7 +132,48 @@ test("the lab loads its Rust WASM worker and detects the fixture's hard cuts", a
   const stats = readFileSync(await (await download).path(), "utf8").trim().split(/\r?\n/u);
   expect(stats.length - 1).toBe(expected.sample_count);
 
+  // The full export keeps the time the browser presented for every sample.
+  const fullDownload = page.waitForEvent("download");
+  await page.locator('button[data-export="detection_json"]').click();
+  const full = JSON.parse(readFileSync(await (await fullDownload).path(), "utf8"));
+  expect(full.presented_samples).toHaveLength(expected.sample_count);
+
   expect(pageErrors).toEqual([]);
+});
+
+test("a visitor without a video can try the sample clip and tune its result", async ({ page }) => {
+  const pageErrors = await openLab(page);
+  await expect(page.locator("#analysis-status")).toContainText(WASM_READY);
+  await page.locator("#use-sample").click();
+  const heading = page.locator("#results-heading");
+  await expect(heading).toHaveText("5 scenes, 4 cuts", { timeout: 60_000 });
+
+  // The change at 13 s scores just under the default threshold. Counting it by hand adds a cut...
+  await page.locator('[data-boundary-sample="78"]').click();
+  await page.locator('[data-review-action="accept"]').click();
+  await expect(heading).toHaveText("6 scenes, 5 cuts");
+  await expect(page.locator("#scene-rows tr")).toHaveCount(6);
+  await page.locator('[data-review-action="reset"]').click();
+  await expect(heading).toHaveText("5 scenes, 4 cuts");
+
+  // ...and so does a lower threshold.
+  await page.locator('[data-config-key="threshold"]').fill("24");
+  await expect(page.locator("#analysis-status")).toContainText("Settings changed");
+  await page.locator("#run-analysis").click();
+  await expect(heading).toHaveText("6 scenes, 5 cuts", { timeout: 60_000 });
+  expect(pageErrors).toEqual([]);
+});
+
+test("a file the browser cannot play is refused in plain words", async ({ page }) => {
+  await openLab(page);
+  await expect(page.locator("#analysis-status")).toContainText(WASM_READY);
+  await page.locator("#video-file").setInputFiles({
+    name: "broken.mp4",
+    mimeType: "video/mp4",
+    buffer: Buffer.from("this is not a video"),
+  });
+  await expect(page.locator("#video-meta")).toContainText("cannot play “broken.mp4”");
+  await expect(page.locator("#run-analysis")).toBeDisabled();
 });
 
 async function startProbe(page) {
@@ -242,7 +291,7 @@ test("a broken WASM module is reported explicitly and leaves no actionable run c
   await openLab(page);
 
   const status = page.locator("#analysis-status");
-  await expect(status).toContainText("Unable to load SceneDetect WebAssembly worker");
+  await expect(status).toContainText("The detector could not be loaded");
   await expect(status).not.toContainText(WASM_READY);
 
   await page.locator("#video-file").setInputFiles(fixturePath);
@@ -257,7 +306,7 @@ test("a missing WASM module is reported explicitly", async ({ page }) => {
   );
   await openLab(page);
   await expect(page.locator("#analysis-status")).toContainText(
-    "Unable to load SceneDetect WebAssembly worker: Unable to load SceneDetect WASM (HTTP 404).",
+    "Unable to load SceneDetect WASM (HTTP 404).",
   );
   await expect(page.locator("#run-analysis")).toBeDisabled();
 });

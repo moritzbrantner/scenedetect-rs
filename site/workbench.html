@@ -3,225 +3,325 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>SceneDetect browser workbench</title>
+    <title>Find the cuts in a video · scenedetect-rs</title>
     <meta
       name="description"
-      content="Run scenedetect-rs locally in your browser with Rust compiled to WebAssembly."
+      content="Pick a video and see where each shot ends and the next begins. Runs in your browser; the video is not uploaded."
     />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Find the cuts in a video · scenedetect-rs" />
+    <meta
+      property="og:description"
+      content="Pick a video and see where each shot ends and the next begins. Runs in your browser; the video is not uploaded."
+    />
+    <meta property="og:url" content="https://moritzbrantner.github.io/scenedetect-rs/workbench.html" />
+    <meta
+      property="og:image"
+      content="https://moritzbrantner.github.io/scenedetect-rs/assets/social-preview.png"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="workbench.css" />
     <link rel="stylesheet" href="timeline-cut-inspector.css" />
     <link rel="stylesheet" href="analysis-insights.css" />
   </head>
   <body class="workbench-page">
-    <header class="site-header" aria-label="Project navigation">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-header">
       <a class="brand" href="index.html">scenedetect-rs</a>
-      <nav aria-label="Primary navigation">
-        <a aria-current="page" href="workbench.html">Workbench</a>
-        <a href="capabilities.html">Capabilities</a>
-        <a href="quality.html">Quality</a>
-        <a href="benchmarks.html">Benchmarks</a>
+      <nav aria-label="Main">
+        <a aria-current="page" href="workbench.html">Try it</a>
+        <a href="capabilities.html">Features</a>
+        <a href="quality.html">Accuracy</a>
+        <a href="benchmarks.html">Speed</a>
         <a href="browser-analysis.html">How it works</a>
-        <a href="https://github.com/moritzbrantner/scenedetect-rs">Source</a>
+        <a href="https://github.com/moritzbrantner/scenedetect-rs">GitHub</a>
       </nav>
     </header>
 
-    <main>
+    <main id="main">
       <section class="workbench-section input-section" aria-labelledby="input-heading">
         <div class="workbench-shell">
           <div class="workbench-intro">
-            <div>
-              <p class="eyebrow">1 · Video</p>
-              <h1 id="input-heading">Run SceneDetect in your browser</h1>
-            </div>
+            <h1 id="input-heading">Find the cuts in a video</h1>
             <p class="workbench-context">
-              Your video stays local. The workbench runs on this device without uploading media.
-              <a href="browser-analysis.html">How browser analysis works</a>
+              Pick a video to see where each shot ends and the next begins. The video stays on this
+              device; nothing is uploaded. <a href="browser-analysis.html">How it works</a>
             </p>
           </div>
 
           <div class="input-layout">
             <div class="workbench-panel video-input-panel">
+              <h2>1. Video</h2>
               <label class="file-picker" for="video-file">
                 <span class="file-picker-title">Choose a video</span>
-                <span class="file-picker-note">Select a local video file to begin.</span>
-                <input id="video-file" type="file" accept="video/*" />
+                <span class="file-picker-note">or drop a file here</span>
+                <input id="video-file" type="file" accept="video/*,.mkv" />
               </label>
-              <p id="video-meta" class="support-text">No video selected.</p>
-              <video id="video-preview" controls muted playsinline></video>
-              <canvas id="analysis-canvas" hidden></canvas>
+              <div class="sample-row">
+                <button id="use-sample" class="action-button" type="button" disabled>
+                  Try the sample clip
+                </button>
+                <p>
+                  No video at hand? This 25-second cartoon was drawn by
+                  <a
+                    href="https://github.com/moritzbrantner/scenedetect-rs/blob/main/scripts/generate-sample-clip.py"
+                    >a script in this project</a
+                  >
+                  (MIT licence).
+                </p>
+              </div>
+              <p id="video-meta" class="video-meta" role="status">No video selected.</p>
+              <div class="format-note">
+                <p>
+                  <strong>Works in most browsers:</strong> MP4 with H.264, and WebM. Files your
+                  browser cannot play, it cannot check either.
+                </p>
+                <p>
+                  <strong>Often does not work:</strong> MKV, AVI, ProRes and H.265 (HEVC). Use the
+                  <a href="index.html#install">command-line tool</a> for those. Sound is ignored.
+                </p>
+              </div>
+              <p class="session-row">
+                Continuing earlier work?
+                <button type="button" class="text-button" id="import-session-button">
+                  Open a session file
+                </button>
+                <input id="import-session-file" type="file" accept="application/json,.json" hidden />
+              </p>
             </div>
 
-            <aside class="workbench-panel sampling-panel" aria-labelledby="sampling-heading">
-              <p class="eyebrow">2 · Sampling</p>
-              <h2 id="sampling-heading">Browser decode</h2>
-              <p class="support-text">
-                Choose how densely the browser samples the local video before transferring RGB
-                buffers to the Rust WebAssembly worker. Higher rates improve boundary timing; lower
-                rates analyze faster.
-              </p>
-              <div class="field-grid sampling-fields">
+            <div class="workbench-panel settings-panel">
+              <div class="settings-heading">
+                <h2 id="detector-heading">2. Settings</h2>
+                <button id="reset-settings" class="text-button" type="button" disabled>
+                  Back to defaults
+                </button>
+              </div>
+              <p class="support-text">The defaults are a good start for most videos.</p>
+
+              <div class="field-grid detector-choice">
                 <label>
-                  <span>Analysis frames / second</span>
-                  <input id="analysis-fps" type="number" min="0.5" max="30" step="0.5" value="6" />
-                </label>
-                <label>
-                  <span>Maximum frame dimension</span>
-                  <select id="max-dimension">
-                    <option value="160">160 px</option>
-                    <option value="320" selected>320 px</option>
-                    <option value="480">480 px</option>
-                    <option value="640">640 px</option>
+                  <span>Detector</span>
+                  <select id="detector" aria-describedby="detector-hint">
+                    <option value="content">Content: hard cuts</option>
+                    <option value="adaptive">Adaptive: cuts between moving shots</option>
+                    <option value="threshold">Threshold: fades to black</option>
+                    <option value="histogram">Histogram: changes in brightness</option>
+                    <option value="hash">Perceptual hash: changes in shapes</option>
                   </select>
+                  <small id="detector-hint"></small>
                 </label>
               </div>
-            </aside>
-          </div>
-        </div>
-      </section>
 
-      <section class="workbench-section detector-section" aria-labelledby="detector-heading">
-        <div class="workbench-shell">
-          <div class="section-heading">
-            <p class="eyebrow">3 · Rust detector</p>
-            <h2 id="detector-heading">Detection configuration</h2>
-            <p>
-              Defaults below come from the compiled Rust detector types. Scene scoring, thresholds,
-              adaptive windows, fade handling, minimum scene length, final scene construction, and
-              supported boundary review all execute in <code>scenedetect-core</code>.
-            </p>
-          </div>
-
-          <div class="detector-layout">
-            <div class="field-grid detector-primary-fields">
-              <label>
-                <span>Detector</span>
-                <select id="detector">
-                  <option value="content">Content</option>
-                  <option value="adaptive">Adaptive</option>
-                  <option value="threshold">Threshold / fades</option>
-                  <option value="histogram">Histogram</option>
-                  <option value="hash">Perceptual hash</option>
-                </select>
-              </label>
-              <label>
-                <span>Minimum scene length (sampled frames)</span>
-                <input id="min-scene-len" type="number" min="0" step="1" value="15" />
-                <small id="min-scene-time">At 6 fps: 2.50 seconds.</small>
-              </label>
-              <label>
-                <span>Short final scene policy</span>
-                <select id="min-scene-policy">
-                  <option value="suppress">Suppress close boundaries</option>
-                  <option value="merge_last">Merge short final scene</option>
-                </select>
-              </label>
+              <div id="detector-controls">
+                <div id="detector-main-fields" class="field-grid single-column"></div>
+                <div class="field-grid">
+                  <label>
+                    <span>Shortest scene (seconds)</span>
+                    <input
+                      id="min-scene-len"
+                      type="number"
+                      min="0"
+                      step="any"
+                      value="0.6"
+                      inputmode="decimal"
+                      aria-describedby="min-scene-time"
+                    />
+                    <small id="min-scene-time">A cut closer than this to the last one is dropped.</small>
+                  </label>
+                  <label>
+                    <span>Pictures checked per second</span>
+                    <input
+                      id="analysis-fps"
+                      type="number"
+                      min="0.5"
+                      max="30"
+                      step="0.5"
+                      value="6"
+                      inputmode="decimal"
+                      aria-describedby="analysis-fps-hint"
+                    />
+                    <small id="analysis-fps-hint">More is slower but places each cut more exactly.</small>
+                  </label>
+                </div>
+                <details class="more-settings">
+                  <summary>More settings</summary>
+                  <div class="field-grid">
+                    <label>
+                      <span>Picture size used for checking</span>
+                      <select id="max-dimension">
+                        <option value="160">160 px (fastest)</option>
+                        <option value="320" selected>320 px</option>
+                        <option value="480">480 px</option>
+                        <option value="640">640 px (finest detail)</option>
+                      </select>
+                    </label>
+                    <label>
+                      <span>If the last scene is too short</span>
+                      <select id="min-scene-policy">
+                        <option value="suppress">Keep it</option>
+                        <option value="merge_last">Join it with the scene before</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div id="detector-more-fields" class="field-grid"></div>
+                </details>
+              </div>
             </div>
-
-            <div id="detector-controls" class="field-grid detector-fields" aria-live="polite"></div>
           </div>
 
           <div class="run-row">
-            <button id="run-analysis" class="action-button primary-action" type="button" disabled>
-              Analyze video
+            <button
+              id="run-analysis"
+              class="action-button primary-action"
+              type="button"
+              aria-describedby="analysis-status"
+              disabled
+            >
+              Find cuts
             </button>
-            <button id="cancel-analysis" class="action-button" type="button" disabled>
+            <button id="cancel-analysis" class="action-button" type="button" hidden disabled>
               Cancel
             </button>
             <div class="progress-area">
-              <progress id="analysis-progress" max="1" value="0"></progress>
-              <p id="analysis-status" role="status">Loading SceneDetect WebAssembly worker…</p>
+              <progress
+                id="analysis-progress"
+                max="1"
+                value="0"
+                aria-label="Part of the video checked"
+                hidden
+              ></progress>
+              <p id="analysis-progress-text" hidden></p>
+              <p id="analysis-status" role="status">Loading the detector…</p>
             </div>
           </div>
         </div>
       </section>
 
-      <section id="results" class="workbench-section results-section" aria-labelledby="results-heading" hidden>
+      <section id="player" class="player-section" aria-label="Video player" hidden>
         <div class="workbench-shell">
-          <div class="section-heading">
-            <p class="eyebrow">4 · Review</p>
-            <h2 id="results-heading">Scene timeline</h2>
-            <p id="result-summary"></p>
-          </div>
+          <video id="video-preview" controls muted playsinline></video>
+          <canvas id="analysis-canvas" hidden></canvas>
+        </div>
+      </section>
 
-          <section class="timeline-panel" aria-labelledby="timeline-heading">
-            <div class="result-subheading timeline-heading-row">
+      <section
+        id="results"
+        class="workbench-section results-section"
+        aria-labelledby="results-heading"
+        hidden
+      >
+        <div class="workbench-shell">
+          <section class="timeline-panel" aria-labelledby="results-heading">
+            <div class="timeline-heading-row">
               <div>
-                <h3 id="timeline-heading">Visual timeline</h3>
-                <p>
-                  Scene spans use Rust detector output. Boundary positions use the media timestamps
-                  actually presented by the browser and preserved through the WebAssembly session.
-                  Select a cut marker to inspect the analyzed frame immediately before it and the
-                  boundary frame itself.
-                </p>
+                <h2 id="results-heading" tabindex="-1">Scenes</h2>
+                <p id="result-summary" class="support-text"></p>
               </div>
-              <div class="timeline-zoom-control">
-                <span>Timeline zoom</span>
-                <div class="timeline-zoom-buttons" role="group" aria-label="Timeline zoom controls">
-                  <button
-                    id="timeline-zoom-out"
-                    type="button"
-                    class="action-button timeline-zoom-step"
-                    aria-label="Zoom timeline out"
-                    title="Zoom out (−)"
-                  >
-                    −
-                  </button>
-                  <button
-                    id="timeline-zoom-fit"
-                    type="button"
-                    class="action-button timeline-zoom-fit"
-                    title="Fit the entire video duration"
-                  >
-                    Fit video
-                  </button>
-                  <button
-                    id="timeline-zoom-in"
-                    type="button"
-                    class="action-button timeline-zoom-step"
-                    aria-label="Zoom timeline in"
-                    title="Zoom in (+)"
-                  >
-                    +
-                  </button>
-                </div>
+              <div class="timeline-zoom-buttons" role="group" aria-label="Timeline zoom">
+                <button
+                  id="timeline-zoom-out"
+                  type="button"
+                  class="action-button timeline-zoom-step"
+                  aria-label="Zoom timeline out"
+                  title="Zoom out (−)"
+                >
+                  −
+                </button>
+                <button
+                  id="timeline-zoom-fit"
+                  type="button"
+                  class="action-button timeline-zoom-fit"
+                  title="Show the whole video"
+                >
+                  Whole video
+                </button>
+                <button
+                  id="timeline-zoom-in"
+                  type="button"
+                  class="action-button timeline-zoom-step"
+                  aria-label="Zoom timeline in"
+                  title="Zoom in (+)"
+                >
+                  +
+                </button>
               </div>
             </div>
-            <div class="timeline-viewport" tabindex="0" aria-label="Scene timeline">
+            <div class="timeline-viewport" tabindex="0" role="region" aria-label="Scene timeline">
               <div id="scene-timeline" class="scene-timeline"></div>
             </div>
-            <p id="timeline-status" class="support-text" aria-live="polite">
-              Run an analysis to populate the scene timeline.
-            </p>
+            <div class="timeline-foot">
+              <p id="timeline-status" class="support-text" aria-live="polite">
+                Find the cuts in a video to fill the timeline.
+              </p>
+              <ul class="timeline-legend" aria-label="Timeline marks">
+                <li><span class="legend-cut" aria-hidden="true"></span>cut</li>
+                <li><span class="legend-close" aria-hidden="true"></span>close call, not counted</li>
+              </ul>
+            </div>
 
-            <section id="cut-inspector" class="cut-inspector" aria-labelledby="cut-inspector-heading" hidden>
+            <div class="review-actions">
+              <button type="button" class="action-button" data-review-action="previous-cut">
+                ← Previous cut
+              </button>
+              <button type="button" class="action-button" data-review-action="next-cut">
+                Next cut →
+              </button>
+              <button type="button" class="action-button" data-review-action="accept">
+                Count as a cut
+              </button>
+              <button type="button" class="action-button" data-review-action="reject">
+                Not a cut
+              </button>
+              <button type="button" class="action-button" data-review-action="add-cut">
+                Add a cut at the player position
+              </button>
+              <button type="button" class="action-button" data-review-action="merge-previous">
+                Join with scene before
+              </button>
+              <button type="button" class="action-button" data-review-action="merge-next">
+                Join with scene after
+              </button>
+              <button type="button" class="action-button" data-review-action="reset">
+                Undo my edits
+              </button>
+            </div>
+            <p id="review-status" class="support-text" aria-live="polite"></p>
+
+            <section
+              id="cut-inspector"
+              class="cut-inspector"
+              aria-labelledby="cut-inspector-heading"
+              hidden
+            >
               <div class="cut-inspector-heading">
                 <div>
-                  <p class="eyebrow">Selected cut</p>
-                  <h4 id="cut-inspector-heading">Before / after frame inspector</h4>
+                  <h3 id="cut-inspector-heading">Before and after the cut</h3>
                   <p id="cut-inspector-summary" class="support-text"></p>
                 </div>
-                <div class="cut-inspector-actions" aria-label="Open selected cut frames in the video player">
+                <div class="cut-inspector-actions">
                   <button id="cut-open-before" type="button" class="action-button" disabled>
-                    Open before
+                    Show before in player
                   </button>
                   <button id="cut-open-after" type="button" class="action-button" disabled>
-                    Open after
+                    Show after in player
                   </button>
                 </div>
               </div>
               <div class="cut-inspector-grid">
                 <figure class="cut-inspector-frame">
                   <div class="cut-inspector-frame-shell">
-                    <img id="cut-before-frame" alt="Analyzed frame immediately before the selected cut" />
-                    <span id="cut-before-placeholder" class="cut-inspector-placeholder">Loading local frame…</span>
+                    <img id="cut-before-frame" alt="Last picture checked before the selected cut" />
+                    <span id="cut-before-placeholder" class="cut-inspector-placeholder">Loading…</span>
                   </div>
                   <figcaption id="cut-before-caption">Before</figcaption>
                 </figure>
                 <figure class="cut-inspector-frame">
                   <div class="cut-inspector-frame-shell">
-                    <img id="cut-after-frame" alt="Analyzed frame at the selected cut" />
-                    <span id="cut-after-placeholder" class="cut-inspector-placeholder">Loading local frame…</span>
+                    <img id="cut-after-frame" alt="First picture checked after the selected cut" />
+                    <span id="cut-after-placeholder" class="cut-inspector-placeholder">Loading…</span>
                   </div>
                   <figcaption id="cut-after-caption">After</figcaption>
                 </figure>
@@ -230,28 +330,90 @@
             </section>
           </section>
 
-          <section class="analysis-insights-panel" aria-labelledby="heatmap-heading">
-            <div class="analysis-insights-heading">
-              <div>
-                <p class="eyebrow">Detector evidence</p>
-                <h3 id="heatmap-heading">Change-point heatmap</h3>
-                <p>
-                  Inspect the detector metric across the full analyzed timeline. Threshold changes
-                  below are preview-only until a real Rust rerun completes, so the immutable detector
-                  result remains authoritative.
-                </p>
+          <section class="result-panel" aria-labelledby="scene-list-heading">
+            <h2 id="scene-list-heading">Scene list</h2>
+            <p class="support-text">Select a picture to jump to that scene in the player.</p>
+            <div class="table-frame result-table-frame scene-table-frame">
+              <table class="result-table scene-table stack-table">
+                <thead><tr></tr></thead>
+                <tbody id="scene-rows"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="result-panel" aria-labelledby="download-heading">
+            <h2 id="download-heading">Save the result</h2>
+            <p class="support-text">The scene list as shown above, with your edits.</p>
+            <div class="export-row">
+              <button
+                type="button"
+                class="action-button primary-action"
+                data-workbench-export="review_csv"
+              >
+                Scene list for spreadsheets (CSV)
+              </button>
+              <button type="button" class="action-button" data-workbench-export="review_json">
+                Scene list for programs (JSON)
+              </button>
+            </div>
+            <p id="export-status" class="support-text" role="status"></p>
+            <details class="more-exports">
+              <summary>Other formats, without your edits</summary>
+              <p class="support-text">
+                These files come straight from the detector. Frame numbers in them count the pictures
+                checked, not the frames of the original video.
+              </p>
+              <div class="export-row">
+                <button type="button" class="action-button" data-export="scene_list_csv">
+                  PySceneDetect-style CSV
+                </button>
+                <button type="button" class="action-button" data-export="scene_list_json">
+                  Scene list JSON
+                </button>
+                <button type="button" class="action-button" data-export="scene_events_ndjson">
+                  One scene per line (NDJSON)
+                </button>
+                <button type="button" class="action-button" data-export="scene_list_html">
+                  Web page (HTML)
+                </button>
+                <button type="button" class="action-button" data-export="stats_csv">
+                  Score of every picture (CSV)
+                </button>
+                <button type="button" class="action-button" data-export="detection_json">
+                  Everything (JSON)
+                </button>
               </div>
-            </div>
-            <p id="detector-metric-label" class="support-text">
-              Run an analysis to inspect detector scores.
-            </p>
+            </details>
+            <details class="more-exports">
+              <summary>Save your work and continue later</summary>
+              <p class="support-text">
+                A session file holds the settings, the result and your edits, but not the video. To
+                continue, open the file at the top of this page, choose the same video and press “Find
+                cuts”.
+              </p>
+              <div class="export-row">
+                <button type="button" class="action-button" data-workbench-export="session_json">
+                  Save session file
+                </button>
+              </div>
+            </details>
+          </section>
+
+          <section class="result-panel analysis-insights-panel" aria-labelledby="heatmap-heading">
+            <h2 id="heatmap-heading">Too many or too few cuts?</h2>
+            <p id="detector-metric-label" class="support-text"></p>
             <div class="heatmap-shell">
-              <canvas id="detector-score-heatmap" aria-label="Detector score heatmap"></canvas>
+              <canvas
+                id="detector-score-heatmap"
+                role="img"
+                aria-label="Bar graph: how much each picture differs from the one before, with the threshold as a dashed line"
+              ></canvas>
             </div>
+            <p id="threshold-preview-summary" class="threshold-result" aria-live="polite"></p>
             <div id="threshold-preview-controls" class="threshold-preview-controls" hidden>
               <div class="threshold-preview-editor">
                 <label class="threshold-preview-field" for="threshold-preview">
-                  <span>Preview threshold</span>
+                  <span>Threshold</span>
                   <input
                     id="threshold-preview"
                     type="range"
@@ -259,7 +421,6 @@
                     max="1000"
                     step="1"
                     value="0"
-                    aria-describedby="threshold-preview-scale"
                   />
                 </label>
                 <label class="threshold-preview-number-field" for="threshold-preview-number">
@@ -274,13 +435,9 @@
                   />
                 </label>
                 <button id="apply-threshold-rerun" type="button" class="action-button">
-                  Apply threshold &amp; rerun
+                  Find cuts with this threshold
                 </button>
               </div>
-              <p id="threshold-preview-scale" class="support-text threshold-preview-scale">
-                The slider uses a logarithmic response for fine low-end control. Enter any exact
-                non-negative threshold in the number field.
-              </p>
               <div class="threshold-playhead-feedback">
                 <figure class="threshold-playhead-video">
                   <video
@@ -288,13 +445,13 @@
                     muted
                     playsinline
                     preload="metadata"
-                    aria-label="Video at the current review playhead"
+                    aria-label="Picture at the player position"
                     hidden
                   ></video>
-                  <figcaption>Current video playhead</figcaption>
+                  <figcaption>Picture at the player position</figcaption>
                 </figure>
                 <div class="threshold-impact">
-                  <strong>Threshold impact near the playhead</strong>
+                  <strong>What this threshold changes</strong>
                   <p id="threshold-preview-impact" class="support-text" aria-live="polite"></p>
                   <div class="threshold-impact-actions">
                     <button
@@ -303,7 +460,7 @@
                       class="action-button"
                       disabled
                     >
-                      Previous affected crossing
+                      ← Previous change
                     </button>
                     <button
                       id="threshold-preview-next-change"
@@ -311,143 +468,92 @@
                       class="action-button"
                       disabled
                     >
-                      Next affected crossing
+                      Next change →
                     </button>
                   </div>
                 </div>
               </div>
             </div>
-            <p id="threshold-preview-summary" class="support-text" aria-live="polite"></p>
           </section>
 
-          <section class="scene-similarity-panel" aria-labelledby="scene-similarity-heading">
-            <div class="scene-similarity-heading">
-              <div>
-                <p class="eyebrow">Visual recurrence</p>
-                <h3 id="scene-similarity-heading">Scene similarity</h3>
-                <p>
-                  Compare detected scenes using bounded visual fingerprints computed in Rust/WASM.
-                  Similarity is derived evidence for finding repeated intros, outros, ads, or shots;
-                  it never changes scene boundaries by itself.
-                </p>
+          <div class="tool-list">
+            <details id="boundary-review" class="tool-panel" hidden>
+              <summary>Check the close calls</summary>
+              <p id="boundary-review-summary" class="support-text"></p>
+              <div class="table-frame result-table-frame">
+                <table class="result-table stack-table">
+                  <thead><tr></tr></thead>
+                  <tbody id="boundary-rows"></tbody>
+                </table>
               </div>
-            </div>
-            <div class="scene-similarity-controls">
-              <label class="scene-similarity-field" for="similarity-threshold">
-                <span>Minimum similarity</span>
-                <input id="similarity-threshold" type="range" min="0.5" max="1" step="0.01" value="0.85" />
-                <output id="similarity-threshold-value" for="similarity-threshold">85%</output>
-              </label>
-            </div>
-            <p id="scene-similarity-status" class="support-text" aria-live="polite">
-              Run an analysis to compare visually recurring scenes.
-            </p>
-            <div id="scene-similarity-list" class="scene-similarity-list"></div>
-          </section>
+              <div class="export-row">
+                <button type="button" class="action-button" data-export="boundary_review_csv">
+                  Save this list (CSV)
+                </button>
+                <button type="button" class="action-button" data-export="boundary_review_json">
+                  Save this list (JSON)
+                </button>
+              </div>
+            </details>
 
-          <section class="review-panel" aria-labelledby="human-review-heading">
-            <div class="result-subheading">
-              <p class="eyebrow">Human review layer</p>
-              <h3 id="human-review-heading">Review without mutating Rust output</h3>
-              <p>
-                Accept or reject a selected detector candidate, add a cut at the current playhead, or
-                merge adjacent reviewed scenes. These decisions are stored separately from immutable
-                Rust detection evidence.
+            <details class="tool-panel scene-similarity-panel">
+              <summary>Find scenes that look alike</summary>
+              <h3 id="scene-similarity-heading" class="visually-hidden">Scene similarity</h3>
+              <p class="support-text">
+                Useful for spotting a repeated intro, an advert or a shot that comes back.
               </p>
-            </div>
-            <div class="review-actions">
-              <button type="button" class="action-button" data-review-action="accept">Accept boundary</button>
-              <button type="button" class="action-button" data-review-action="reject">Reject boundary</button>
-              <button type="button" class="action-button" data-review-action="add-cut">Add cut at playhead</button>
-              <button type="button" class="action-button" data-review-action="merge-previous">Merge with previous</button>
-              <button type="button" class="action-button" data-review-action="merge-next">Merge with next</button>
-              <button type="button" class="action-button" data-review-action="reset">Reset review</button>
-            </div>
-            <p id="review-status" class="support-text" aria-live="polite">No review session is active.</p>
-            <div class="export-row" aria-label="Download reviewed scene outputs">
-              <button type="button" class="action-button" data-workbench-export="review_json">Reviewed scenes JSON</button>
-              <button type="button" class="action-button" data-workbench-export="review_csv">Reviewed scenes CSV</button>
-              <button type="button" class="action-button" data-workbench-export="session_json">Workbench session</button>
-              <button type="button" class="action-button" id="import-session-button">Import session</button>
-              <input id="import-session-file" type="file" accept="application/json,.json" hidden />
-            </div>
-          </section>
+              <div class="scene-similarity-controls">
+                <label class="scene-similarity-field" for="similarity-threshold">
+                  <span>Show pairs at least this alike</span>
+                  <input
+                    id="similarity-threshold"
+                    type="range"
+                    min="0.5"
+                    max="1"
+                    step="0.01"
+                    value="0.85"
+                  />
+                  <output id="similarity-threshold-value" for="similarity-threshold">85%</output>
+                </label>
+              </div>
+              <p id="scene-similarity-status" class="support-text" aria-live="polite"></p>
+              <div id="scene-similarity-list" class="scene-similarity-list"></div>
+            </details>
 
-          <section class="compare-panel" aria-labelledby="compare-heading">
-            <div class="result-subheading">
-              <p class="eyebrow">Repeatable tuning</p>
-              <h3 id="compare-heading">Compare runs</h3>
-              <p>
-                Save a detector run locally, tune the configuration, rerun the same media, and compare
-                where Rust detector boundaries changed.
+            <details class="tool-panel compare-panel">
+              <summary>Compare two sets of settings</summary>
+              <p class="support-text">
+                Keep the current result, change the settings, press “Find cuts” again, then choose the
+                kept result here. The timeline marks cuts found only now or only then.
               </p>
-            </div>
-            <div class="compare-controls">
-              <button id="save-run" type="button" class="action-button">Save current run</button>
-              <label class="results-browser-field">
-                <span>Compare with saved run</span>
-                <select id="compare-run">
-                  <option value="">No comparison</option>
-                </select>
-              </label>
-            </div>
-            <p id="compare-status" class="support-text" aria-live="polite">
-              Choose a saved run to compare its detector boundaries.
-            </p>
-          </section>
+              <div class="compare-controls">
+                <button id="save-run" type="button" class="action-button">Keep this result</button>
+                <label class="results-browser-field">
+                  <span>Compare with</span>
+                  <select id="compare-run">
+                    <option value="">Nothing</option>
+                  </select>
+                </label>
+              </div>
+              <p id="compare-status" class="support-text" aria-live="polite"></p>
+            </details>
 
-          <div class="export-row" aria-label="Download Rust exports">
-            <button type="button" class="action-button" data-export="scene_list_csv">Scene list CSV</button>
-            <button type="button" class="action-button" data-export="scene_list_json">Scene list JSON</button>
-            <button type="button" class="action-button" data-export="scene_events_ndjson">Scene events NDJSON</button>
-            <button type="button" class="action-button" data-export="stats_csv">Detector stats CSV</button>
-            <button type="button" class="action-button" data-export="scene_list_html">Scene list HTML</button>
-            <button type="button" class="action-button" data-export="detection_json">Detection result JSON</button>
-          </div>
-
-          <div class="table-frame result-table-frame">
-            <table class="result-table">
-              <thead><tr></tr></thead>
-              <tbody id="scene-rows"></tbody>
-            </table>
-          </div>
-
-          <div id="boundary-review" hidden>
-            <div class="section-heading result-subheading">
-              <p class="eyebrow">Rust boundary review</p>
-              <h3>Ranked boundary candidates</h3>
-              <p id="boundary-review-summary"></p>
-            </div>
-            <div class="export-row" aria-label="Download Rust boundary review exports">
-              <button type="button" class="action-button" data-export="boundary_review_csv">Boundary review CSV</button>
-              <button type="button" class="action-button" data-export="boundary_review_json">Boundary review JSON</button>
-            </div>
-            <div class="table-frame result-table-frame">
-              <table class="result-table">
-                <thead><tr></tr></thead>
-                <tbody id="boundary-rows"></tbody>
-              </table>
-            </div>
-          </div>
-
-          <section class="keyboard-panel" aria-labelledby="keyboard-heading">
-            <div class="result-subheading">
-              <p class="eyebrow">Keyboard-first review</p>
-              <h3 id="keyboard-heading">Keyboard shortcuts</h3>
-              <p>
-                Click a shortcut field and press a key to change it. Shortcuts are local to this
-                browser and never replace normal form controls.
+            <details class="tool-panel keyboard-panel">
+              <summary>Keyboard shortcuts</summary>
+              <p class="support-text">
+                To change one, select its field and press the new key. Your choice is stored in this
+                browser.
               </p>
-            </div>
-            <div id="keyboard-bindings"></div>
-          </section>
+              <div id="keyboard-bindings"></div>
+            </details>
+          </div>
         </div>
       </section>
     </main>
 
     <footer class="site-footer">
-      <span>scenedetect-rs browser workbench</span>
-      <span>Video processing stays on this device</span>
+      <span>The video stays on this device.</span>
+      <a href="https://github.com/moritzbrantner/scenedetect-rs/issues">Report a problem</a>
     </footer>
 
     <script type="module" src="workbench.js"></script>

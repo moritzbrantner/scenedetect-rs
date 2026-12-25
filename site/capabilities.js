@@ -1,18 +1,22 @@
 const DETECTOR_ROWS_ID = "capability-detector-rows";
 const SURFACES_ID = "capability-surfaces";
 const SOURCE_ID = "capability-source";
+const CASES_URL =
+  "https://github.com/moritzbrantner/scenedetect-rs/blob/main/tests/parity/cases.toml";
+
+const statusLabels = {
+  supported: "✓ Works",
+  "not-claimed": "– Not promised",
+  unsupported: "✕ Not supported",
+};
 
 function labelStatus(status) {
-  if (status === "supported") return "Supported";
-  if (status === "not-claimed") return "Not claimed";
-  if (status === "unsupported") return "Unsupported";
-  return status;
+  return statusLabels[status] ?? status;
 }
 
-function appendTextCell(row, text, className = "") {
+function addCell(row, name) {
   const cell = document.createElement("td");
-  if (className) cell.className = className;
-  cell.textContent = text;
+  cell.dataset.label = name;
   row.append(cell);
   return cell;
 }
@@ -23,28 +27,22 @@ function renderDetectors(manifest) {
 
   for (const detector of manifest.detectors) {
     const row = document.createElement("tr");
-    const command = document.createElement("td");
     const code = document.createElement("code");
     code.textContent = detector.command;
-    command.append(code);
-    row.append(command);
-    appendTextCell(row, labelStatus(detector.status), "status-text");
-    appendTextCell(row, detector.parity === "required" ? "Required" : detector.parity);
-    appendTextCell(row, detector.verified_behavior);
+    addCell(row, "Command").append(code);
 
-    const evidence = document.createElement("td");
-    const list = document.createElement("ul");
-    list.className = "evidence-case-list";
-    for (const caseId of detector.case_ids) {
-      const item = document.createElement("li");
-      const link = document.createElement("a");
-      link.href = `https://github.com/moritzbrantner/scenedetect-rs/blob/main/tests/parity/cases.toml`;
-      link.textContent = caseId;
-      item.append(link);
-      list.append(item);
-    }
-    evidence.append(list);
-    row.append(evidence);
+    const status = document.createElement("span");
+    status.className = `evidence-status ${detector.status}`;
+    status.textContent = labelStatus(detector.status);
+    addCell(row, "Status").append(status);
+
+    addCell(row, "Tested on").textContent = detector.verified_behavior;
+
+    const tests = document.createElement("a");
+    tests.href = CASES_URL;
+    tests.textContent = `${detector.case_ids.length} test${detector.case_ids.length === 1 ? "" : "s"}`;
+    tests.title = detector.case_ids.join(", ");
+    addCell(row, "Tests").append(tests);
     rows.append(row);
   }
 }
@@ -65,28 +63,31 @@ function renderSurfaces(manifest) {
 
     const guarantee = document.createElement("p");
     guarantee.textContent = surface.guarantee;
-    const ownership = document.createElement("p");
-    ownership.className = "evidence-provenance";
-    ownership.textContent = `Owner: ${surface.owner}`;
     const link = document.createElement("a");
     link.href = surface.evidence_href;
-    link.textContent = "Open supporting evidence";
-    description.append(guarantee, ownership, link);
+    link.textContent = "More";
+    link.setAttribute("aria-label", `More about: ${surface.name}`);
+    description.append(guarantee, link);
     entry.append(term, description);
     container.append(entry);
   }
 }
 
 function renderSource(manifest) {
-  const source = document.getElementById(SOURCE_ID);
-  source.textContent = `Detector support is checked against ${manifest.evidence_source} using ${manifest.reference_oracle} as the Reference Oracle.`;
+  const supported = manifest.detectors.filter((detector) => detector.status === "supported");
+  const tests = supported.reduce((total, detector) => total + detector.case_ids.length, 0);
+  const version = manifest.reference_oracle.split("==").at(-1);
+  const all = supported.length === manifest.detectors.length;
+  document.getElementById(SOURCE_ID).textContent =
+    `${all ? "All" : `${supported.length} of`} ${manifest.detectors.length} PySceneDetect ${version} detectors work, on the command line and in the browser. ` +
+    `On the command line, ${tests} tests check that the scene list is the same as PySceneDetect’s.`;
 }
 
 function renderUnavailable() {
   document.getElementById(SOURCE_ID).textContent =
-    "Capability evidence is unavailable. No support claims are rendered without the committed manifest.";
+    "The feature list could not be loaded. Reload the page, or read it in the README on GitHub.";
   const rows = document.getElementById(DETECTOR_ROWS_ID);
-  rows.innerHTML = '<tr><td colspan="5">Capability data is unavailable.</td></tr>';
+  rows.innerHTML = '<tr><td colspan="4">Not available right now.</td></tr>';
   document.getElementById(SURFACES_ID).replaceChildren();
 }
 
@@ -95,13 +96,18 @@ async function loadCapabilities() {
     const response = await fetch("data/capabilities.json", { cache: "no-store" });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const manifest = await response.json();
-    if (manifest?.schema_version !== 1 || !Array.isArray(manifest.detectors) || !Array.isArray(manifest.surfaces)) {
+    if (
+      manifest?.schema_version !== 1 ||
+      !Array.isArray(manifest.detectors) ||
+      !Array.isArray(manifest.surfaces)
+    ) {
       throw new Error("Unsupported capability manifest schema");
     }
     renderSource(manifest);
     renderDetectors(manifest);
     renderSurfaces(manifest);
   } catch (error) {
+    console.error(error);
     renderUnavailable();
   }
 }

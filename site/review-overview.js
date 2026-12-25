@@ -1,5 +1,7 @@
+import { scrollIntoView } from "./scroll-into-view.js";
 import { seekPresentedVideoFrame } from "./video-frame-sync.js";
 
+const SCENE_TOOLBAR_FROM = 10;
 const VISUAL_PAGE_SIZE = 12;
 const THUMBNAIL_CACHE_LIMIT = 96;
 const THUMBNAIL_MAX_WIDTH = 320;
@@ -36,9 +38,11 @@ function setTableHeaders(table, labels) {
   );
 }
 
+// `values` are [column name, text] pairs. Narrow screens show the name beside each value.
 function appendCells(row, values) {
-  for (const value of values) {
+  for (const [name, value] of values) {
     const cell = document.createElement("td");
+    cell.dataset.label = name;
     cell.textContent = String(value);
     row.append(cell);
   }
@@ -53,11 +57,11 @@ function candidateReviewGrouping(candidate, review) {
 }
 
 function formatReviewGrouping(value) {
-  return value === "edge_case" ? "Edge case" : "Obvious";
+  return value === "edge_case" ? "Close to the threshold" : "Clear";
 }
 
 function splitDisposition(status) {
-  return status === "accepted" ? "Split made" : "Proposed split";
+  return status === "accepted" ? "Cut" : "Not counted";
 }
 
 function waitForMetadata(video, signal) {
@@ -77,7 +81,7 @@ function waitForMetadata(video, signal) {
     };
     const failed = () => {
       cleanup();
-      reject(new Error("The browser could not decode frames for split previews."));
+      reject(new Error("The browser could not read the pictures around this cut."));
     };
     const aborted = () => {
       cleanup();
@@ -122,10 +126,6 @@ function boundarySortComparator(value) {
     return (left, right) =>
       Number(right.candidate.threshold_distance) - Number(left.candidate.threshold_distance);
   }
-  if (value === "distance_asc") {
-    return (left, right) =>
-      Number(left.candidate.threshold_distance) - Number(right.candidate.threshold_distance);
-  }
   return (left, right) => left.rank - right.rank;
 }
 
@@ -138,6 +138,8 @@ export function createResultsOverview({
   formatTime,
   formatCandidateStatus,
   mediaTimeForSample,
+  onSceneOpen,
+  thumbnailFor,
 }) {
   const sceneTable = sceneRows.closest("table");
   const sceneTableFrame = sceneRows.closest(".result-table-frame");
@@ -152,23 +154,13 @@ export function createResultsOverview({
     return Math.min(duration, Math.max(0, value));
   }
 
-  setTableHeaders(sceneTable, [
-    "Scene",
-    "Start sample",
-    "Start time",
-    "End sample",
-    "End time",
-    "Length",
-  ]);
+  setTableHeaders(sceneTable, ["Scene", "Start", "End", "Length"]);
   setTableHeaders(boundaryTable, [
-    "Rust rank",
-    "Status",
-    "Review",
-    "Candidate sample",
-    "Candidate time",
+    "Time",
+    "Result",
     "Score",
-    "Threshold distance",
-    "Preview",
+    "Distance from threshold",
+    "Go there",
   ]);
 
   const sceneToolbar = document.createElement("div");
@@ -182,14 +174,14 @@ export function createResultsOverview({
   const sceneSearch = document.createElement("input");
   sceneSearch.id = "scene-search-filter";
   sceneSearch.type = "search";
-  sceneSearch.placeholder = "Sample, time, or scene number";
+  sceneSearch.placeholder = "Time or scene number";
   sceneSearchLabel.append(sceneSearchTitle, sceneSearch);
 
-  const sceneSortControl = labelledSelect("Sort", "scene-sort", [
-    ["start_asc", "Start sample · earliest first"],
-    ["start_desc", "Start sample · latest first"],
-    ["length_desc", "Length · longest first"],
-    ["length_asc", "Length · shortest first"],
+  const sceneSortControl = labelledSelect("Sort by", "scene-sort", [
+    ["start_asc", "Start, earliest first"],
+    ["start_desc", "Start, latest first"],
+    ["length_desc", "Length, longest first"],
+    ["length_asc", "Length, shortest first"],
   ]);
   const sceneCount = document.createElement("p");
   sceneCount.className = "results-browser-count";
@@ -200,25 +192,24 @@ export function createResultsOverview({
   const boundaryToolbar = document.createElement("div");
   boundaryToolbar.className = "results-browser-toolbar boundary-browser-toolbar";
 
-  const statusControl = labelledSelect("Decision", "boundary-status-filter", [
-    ["all", "All decisions"],
-    ["accepted", "Accepted"],
-    ["suppressed_min_scene_len", "Suppressed"],
-    ["near_miss", "Near miss"],
+  const statusControl = labelledSelect("Show", "boundary-status-filter", [
+    ["all", "All"],
+    ["accepted", "Counted as cuts"],
+    ["suppressed_min_scene_len", "Dropped: too close to another cut"],
+    ["near_miss", "Just under the threshold"],
   ]);
-  const groupingControl = labelledSelect("Review", "boundary-review-filter", [
-    ["all", "All review distances"],
-    ["edge_case", "Edge cases"],
-    ["obvious", "Obvious"],
+  const groupingControl = labelledSelect("Distance from threshold", "boundary-review-filter", [
+    ["all", "Any"],
+    ["edge_case", "Close to the threshold"],
+    ["obvious", "Clear"],
   ]);
-  const boundarySortControl = labelledSelect("Sort", "boundary-sort", [
-    ["rust_rank", "Rust review rank"],
-    ["time_asc", "Candidate time · earliest first"],
-    ["time_desc", "Candidate time · latest first"],
-    ["score_desc", "Score · highest first"],
-    ["score_asc", "Score · lowest first"],
-    ["distance_asc", "Threshold distance · closest first"],
-    ["distance_desc", "Threshold distance · farthest first"],
+  const boundarySortControl = labelledSelect("Sort by", "boundary-sort", [
+    ["rust_rank", "Least certain first"],
+    ["time_asc", "Time, earliest first"],
+    ["time_desc", "Time, latest first"],
+    ["score_desc", "Score, highest first"],
+    ["score_asc", "Score, lowest first"],
+    ["distance_desc", "Distance from threshold, largest first"],
   ]);
   const boundaryCount = document.createElement("p");
   boundaryCount.className = "results-browser-count";
@@ -237,11 +228,8 @@ export function createResultsOverview({
   visualHeading.className = "split-review-heading";
   const visualTitle = document.createElement("h4");
   visualTitle.id = "split-review-overview-heading";
-  visualTitle.textContent = "Before / after split review";
-  const visualHelp = document.createElement("p");
-  visualHelp.textContent =
-    "Accepted candidates are splits SceneDetect made. Suppressed and near-miss candidates remain proposed review points. Frame previews are decoded locally and never affect Rust detection.";
-  visualHeading.append(visualTitle, visualHelp);
+  visualTitle.textContent = "Before and after each one";
+  visualHeading.append(visualTitle);
 
   const visualGrid = document.createElement("div");
   visualGrid.className = "split-review-grid";
@@ -250,13 +238,13 @@ export function createResultsOverview({
   const previousPage = document.createElement("button");
   previousPage.type = "button";
   previousPage.className = "action-button";
-  previousPage.textContent = "Previous previews";
+  previousPage.textContent = "← Previous page";
   const pageStatus = document.createElement("span");
   pageStatus.setAttribute("aria-live", "polite");
   const nextPage = document.createElement("button");
   nextPage.type = "button";
   nextPage.className = "action-button";
-  nextPage.textContent = "Next previews";
+  nextPage.textContent = "Next page →";
   visualPager.append(previousPage, pageStatus, nextPage);
   visualSection.append(visualHeading, visualGrid, visualPager);
 
@@ -293,7 +281,7 @@ export function createResultsOverview({
         }
         const startTime = formatTime(mediaTime(scene.start, sceneFps));
         const endTime = formatTime(mediaTime(scene.end, sceneFps));
-        const haystack = `${sceneNumber} ${scene.start} ${scene.end} ${startTime} ${endTime}`.toLowerCase();
+        const haystack = `scene ${sceneNumber} ${startTime} ${endTime}`;
         return haystack.includes(query);
       })
       .sort(sceneSortComparator(sceneSortControl.select.value));
@@ -306,20 +294,41 @@ export function createResultsOverview({
       return;
     }
 
-    sceneToolbar.hidden = false;
+    sceneToolbar.hidden = scenes.length < SCENE_TOOLBAR_FROM;
     const visibleScenes = filteredScenes();
-    sceneCount.textContent = `Showing ${visibleScenes.length} of ${scenes.length} scenes.`;
+    sceneCount.textContent = visibleScenes.length
+      ? `Showing ${visibleScenes.length} of ${scenes.length} scenes.`
+      : "No scene matches this filter.";
     for (const { scene, sceneNumber } of visibleScenes) {
       const row = document.createElement("tr");
+      row.dataset.scene = `${scene.start}-${scene.end}`;
+      row.dataset.startSample = String(scene.start);
+      row.dataset.endSample = String(scene.end);
       const startTime = mediaTime(scene.start, sceneFps);
       const endTime = mediaTime(scene.end, sceneFps);
+
+      const openCell = document.createElement("td");
+      const open = document.createElement("button");
+      open.type = "button";
+      open.className = "scene-open";
+      open.title = `Show scene ${sceneNumber} in the player`;
+      const picture = document.createElement("img");
+      picture.alt = "";
+      const thumbnail = thumbnailFor(scene);
+      if (thumbnail) {
+        picture.src = thumbnail;
+      }
+      const name = document.createElement("span");
+      name.textContent = `Scene ${sceneNumber}`;
+      open.append(picture, name);
+      open.addEventListener("click", () => onSceneOpen({ ...scene, sceneNumber }));
+      openCell.append(open);
+      row.append(openCell);
+
       appendCells(row, [
-        sceneNumber,
-        scene.start,
-        formatTime(startTime),
-        scene.end,
-        formatTime(endTime),
-        formatTime(Math.max(0, endTime - startTime)),
+        ["Start", formatTime(startTime)],
+        ["End", formatTime(endTime)],
+        ["Length", `${Math.max(0, endTime - startTime).toFixed(2)} s`],
       ]);
       sceneRows.append(row);
     }
@@ -346,21 +355,26 @@ export function createResultsOverview({
     boundaryRows.replaceChildren();
     for (const entry of entries) {
       const row = document.createElement("tr");
+      row.dataset.status = entry.candidate.status;
+      row.dataset.sample = String(entry.candidate.frame);
+      row.dataset.score = String(entry.candidate.score);
       appendCells(row, [
-        entry.rank,
-        formatCandidateStatus(entry.candidate.status),
-        formatReviewGrouping(entry.grouping),
-        entry.candidate.frame,
-        formatTime(mediaTime(entry.candidate.frame, reviewFps)),
-        Number(entry.candidate.score).toFixed(6),
-        Number(entry.candidate.threshold_distance).toFixed(6),
+        ["Time", formatTime(mediaTime(entry.candidate.frame, reviewFps))],
+        ["Result", formatCandidateStatus(entry.candidate.status)],
+        ["Score", Number(entry.candidate.score).toFixed(2)],
+        [
+          "Distance from threshold",
+          `${Number(entry.candidate.threshold_distance).toFixed(2)} (${formatReviewGrouping(
+            entry.grouping,
+          ).toLowerCase()})`,
+        ],
       ]);
       const previewCell = document.createElement("td");
       const previewButton = document.createElement("button");
       previewButton.type = "button";
       previewButton.className = "action-button";
       previewButton.dataset.boundaryFrame = String(entry.candidate.frame);
-      previewButton.textContent = "Seek";
+      previewButton.textContent = "Show in player";
       previewCell.append(previewButton);
       row.append(previewCell);
       boundaryRows.append(row);
@@ -419,12 +433,13 @@ export function createResultsOverview({
     const figure = document.createElement("figure");
     figure.className = "split-review-frame";
     const image = document.createElement("img");
-    image.alt = `${label} frame at sample ${sample}`;
+    const time = formatTime(mediaTime(sample, reviewFps));
+    image.alt = `${label}, at ${time}`;
     const placeholder = document.createElement("span");
     placeholder.className = "split-review-frame-placeholder";
-    placeholder.textContent = "Loading local frame…";
+    placeholder.textContent = "Loading…";
     const caption = document.createElement("figcaption");
-    caption.textContent = `${label} · sample ${sample}`;
+    caption.textContent = `${label} · ${time}`;
     figure.append(image, placeholder, caption);
     return { figure, image, placeholder };
   }
@@ -439,9 +454,7 @@ export function createResultsOverview({
     const disposition = document.createElement("strong");
     disposition.textContent = splitDisposition(entry.candidate.status);
     const candidateLabel = document.createElement("span");
-    candidateLabel.textContent = `Candidate sample ${entry.candidate.frame} · ${formatTime(
-      mediaTime(entry.candidate.frame, reviewFps),
-    )}`;
+    candidateLabel.textContent = formatTime(mediaTime(entry.candidate.frame, reviewFps));
     title.append(disposition, candidateLabel);
 
     const badges = document.createElement("div");
@@ -470,14 +483,14 @@ export function createResultsOverview({
     const footer = document.createElement("div");
     footer.className = "split-review-card-footer";
     const score = document.createElement("span");
-    score.textContent = `Score ${Number(entry.candidate.score).toFixed(3)} · distance ${Number(
-      entry.candidate.threshold_distance,
-    ).toFixed(3)}`;
+    score.textContent = `Score ${Number(entry.candidate.score).toFixed(2)}, threshold ${Number(
+      review.detector_threshold,
+    )}`;
     const seek = document.createElement("button");
     seek.type = "button";
     seek.className = "action-button";
     seek.dataset.previewBoundaryFrame = String(entry.candidate.frame);
-    seek.textContent = "Open at split";
+    seek.textContent = "Show in player";
     footer.append(score, seek);
 
     card.append(header, frames, footer);
@@ -493,7 +506,7 @@ export function createResultsOverview({
       Math.max(0, video.duration - 0.001),
       mediaTime(frame, reviewFps),
     );
-    video.scrollIntoView({ behavior: "smooth", block: "center" });
+    scrollIntoView(video);
   }
 
   async function renderVisualPage(entries) {
@@ -511,8 +524,8 @@ export function createResultsOverview({
     previousPage.disabled = visualPage === 0 || entries.length === 0;
     nextPage.disabled = visualPage >= pageCount - 1 || entries.length === 0;
     pageStatus.textContent = entries.length
-      ? `Preview page ${visualPage + 1} of ${pageCount}`
-      : "No candidates match these filters.";
+      ? `Page ${visualPage + 1} of ${pageCount}`
+      : "Nothing matches these filters.";
 
     for (const entry of pageEntries) {
       const preview = candidateCard(entry);
@@ -550,10 +563,19 @@ export function createResultsOverview({
       visualPage = 0;
     }
     const entries = filteredCandidates();
-    boundaryCount.textContent = `Showing ${entries.length} of ${review.candidates.length} candidates.`;
+    boundaryCount.textContent = `Showing ${entries.length} of ${review.candidates.length}.`;
     renderBoundaryTable(entries);
-    void renderVisualPage(entries);
+    // Drawing the pictures takes time, so it waits until the visitor opens this part.
+    if (boundaryReview.open) {
+      void renderVisualPage(entries);
+    }
   }
+
+  boundaryReview.addEventListener("toggle", () => {
+    if (boundaryReview.open) {
+      renderBoundaryBrowser();
+    }
+  });
 
   sceneSearch.addEventListener("input", renderSceneTable);
   sceneSortControl.select.addEventListener("change", renderSceneTable);
@@ -592,6 +614,13 @@ export function createResultsOverview({
       renderSceneTable();
     },
 
+    setSceneThumbnail(scene, url) {
+      const picture = sceneRows.querySelector(`[data-scene="${scene.start}-${scene.end}"] img`);
+      if (picture) {
+        picture.src = url;
+      }
+    },
+
     renderBoundaryReview(nextReview, fps) {
       review = nextReview;
       reviewFps = fps;
@@ -604,13 +633,11 @@ export function createResultsOverview({
       }
 
       boundaryReview.hidden = false;
-      boundaryReviewSummary.textContent = `Rust ranked ${review.candidates.length} boundary candidate${
-        review.candidates.length === 1 ? "" : "s"
-      } by distance from the ${Number(review.detector_threshold).toFixed(
-        3,
-      )} detector threshold, using a ${Number(review.review_threshold).toFixed(
-        3,
-      )} review threshold. Edge case / obvious is a display-only grouping derived from that Rust-provided review band; accepted, suppressed, and near-miss decisions remain unchanged.`;
+      boundaryReviewSummary.textContent = `Every change that scored ${Number(
+        Number(review.review_threshold).toFixed(2),
+      )} or more; the threshold for a cut is ${Number(
+        review.detector_threshold,
+      )}. The ones nearest the threshold come first, because they are the likeliest mistakes.`;
       visualPage = 0;
       renderBoundaryBrowser();
     },

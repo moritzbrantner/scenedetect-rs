@@ -33,6 +33,9 @@ export function createReviewWorkspace({
   reviewStatus,
   compareStatus,
   formatTime,
+  formatExportTime = formatTime,
+  thumbnailFor = () => undefined,
+  onScenesChange = () => {},
 }) {
   let output = null;
   let fps = null;
@@ -140,21 +143,24 @@ export function createReviewWorkspace({
   function decisionLabel(sample) {
     const action = decisions.get(sample);
     if (action === "manual") {
-      return "Manual cut";
+      return "Cut added by you";
     }
     if (action === "accept") {
-      return "Accepted by reviewer";
+      return "Counted as a cut by you";
     }
     if (action === "reject") {
-      return "Rejected by reviewer";
+      return "Marked as not a cut by you";
     }
     if (rawBoundaries().includes(sample)) {
-      return "Rust detector boundary";
+      return "Cut";
     }
     const candidate = output?.boundary_review?.candidates?.find(
       (entry) => Number(entry.frame) === sample,
     );
-    return candidate ? `Rust candidate · ${candidate.status}` : "Review point";
+    if (candidate?.status === "suppressed_min_scene_len") {
+      return "Not counted: too close to another cut";
+    }
+    return "Close call, not counted";
   }
 
   function seekSample(sample) {
@@ -191,18 +197,16 @@ export function createReviewWorkspace({
   function renderStatus() {
     const scenes = reviewedScenes();
     if (selectedBoundary != null) {
-      reviewStatus.textContent = `${decisionLabel(selectedBoundary)} at ${formatTime(
+      reviewStatus.textContent = `Selected: ${formatTime(
         mediaTimeForSample(selectedBoundary),
-      )} · sample ${selectedBoundary}.`;
+      )}. ${decisionLabel(selectedBoundary)}.`;
     } else if (selectedScene != null && scenes[selectedScene]) {
       const scene = scenes[selectedScene];
-      reviewStatus.textContent = `Selected reviewed scene ${selectedScene + 1}: ${formatTime(
+      reviewStatus.textContent = `Selected: scene ${selectedScene + 1}, ${formatTime(
         mediaTimeForSample(scene.start),
-      )} → ${formatTime(mediaTimeForSample(scene.end))}.`;
+      )} to ${formatTime(mediaTimeForSample(scene.end))}.`;
     } else {
-      reviewStatus.textContent = `${scenes.length} reviewed scene${
-        scenes.length === 1 ? "" : "s"
-      }. Rust output is unchanged; edits are stored as a separate review decision log.`;
+      reviewStatus.textContent = "Select a scene or a mark on the timeline to jump to it or correct it.";
     }
   }
 
@@ -285,7 +289,7 @@ export function createReviewWorkspace({
   function renderTimeline() {
     timelineTrack.replaceChildren();
     if (!output || !Number.isFinite(duration) || duration <= 0) {
-      timelineStatus.textContent = "Run an analysis to populate the scene timeline.";
+      timelineStatus.textContent = "Find the cuts in a video to fill the timeline.";
       return;
     }
 
@@ -296,11 +300,17 @@ export function createReviewWorkspace({
     for (const [index, scene] of scenes.entries()) {
       const start = mediaTimeForSample(scene.start);
       const end = mediaTimeForSample(scene.end);
-      const element = button("timeline-scene", `Scene ${index + 1}`);
+      const element = button("timeline-scene", "");
+      const number = document.createElement("span");
+      number.textContent = String(index + 1);
+      element.append(number);
       element.style.left = `${(start / duration) * 100}%`;
       element.style.width = `${Math.max(0.35, ((end - start) / duration) * 100)}%`;
       element.dataset.sceneIndex = String(index);
-      element.title = `Scene ${index + 1}: ${formatTime(start)} → ${formatTime(end)}`;
+      element.dataset.scene = `${scene.start}-${scene.end}`;
+      element.title = `Scene ${index + 1}: ${formatTime(start)} to ${formatTime(end)}`;
+      element.ariaLabel = element.title;
+      showThumbnail(element, thumbnailFor(scene));
       if (selectedScene === index) {
         element.classList.add("selected");
       }
@@ -314,13 +324,11 @@ export function createReviewWorkspace({
     ]);
     for (const sample of reviewPoints) {
       const time = mediaTimeForSample(sample);
-      const marker = button(
-        `timeline-boundary status-${candidateClass(sample)}`,
-        decisionLabel(sample),
-      );
+      const marker = button(`timeline-boundary status-${candidateClass(sample)}`, "");
       marker.style.left = `${(time / duration) * 100}%`;
       marker.dataset.boundarySample = String(sample);
-      marker.title = `${decisionLabel(sample)} · ${formatTime(time)} · sample ${sample}`;
+      marker.title = `${formatTime(time)}: ${decisionLabel(sample)}`;
+      marker.ariaLabel = marker.title;
       const action = decisions.get(sample);
       if (action) {
         marker.classList.add(`decision-${action}`);
@@ -338,7 +346,7 @@ export function createReviewWorkspace({
       const marker = document.createElement("span");
       marker.className = "timeline-comparison-saved-only";
       marker.style.left = `${(Number(entry.media_time_seconds) / duration) * 100}%`;
-      marker.title = `Saved run only · ${formatTime(Number(entry.media_time_seconds))}`;
+      marker.title = `${formatTime(Number(entry.media_time_seconds))}: only in the kept result`;
       timelineTrack.append(marker);
     }
 
@@ -346,24 +354,45 @@ export function createReviewWorkspace({
       timelineZoom === MIN_TIMELINE_ZOOM
         ? "fit to video"
         : `zoom ${timelineZoom.toFixed(1)}×`;
-    timelineStatus.textContent = `${scenes.length} reviewed scenes · ${effectiveBoundaries().length} effective cuts · ${zoomLabel}.`;
+    const edits = decisions.size
+      ? ` · ${decisions.size} edit${decisions.size === 1 ? "" : "s"} by you`
+      : "";
+    timelineStatus.textContent = `${formatTime(0)} to ${formatTime(duration)} · ${zoomLabel}${edits}`;
+  }
+
+  function showThumbnail(element, url) {
+    if (url) {
+      element.classList.add("has-picture");
+      element.style.backgroundImage = `url("${url}")`;
+    }
   }
 
   function render() {
     renderTimeline();
     renderStatus();
     announceSelection();
+    const counted = selectedBoundary != null && effectiveBoundaries().includes(selectedBoundary);
+    onScenesChange(output ? reviewedScenes() : [], {
+      canAccept: selectedBoundary != null && !counted,
+      canReject: counted,
+      canReset: decisions.size > 0,
+    });
   }
 
   timelineTrack.addEventListener("click", (event) => {
     const boundary = event.target.closest("button[data-boundary-sample]");
     if (boundary) {
-      selectBoundary(Number(boundary.dataset.boundarySample));
+      // Selecting redraws the timeline, so give the keyboard focus back to the same mark.
+      const { boundarySample } = boundary.dataset;
+      selectBoundary(Number(boundarySample));
+      timelineTrack.querySelector(`[data-boundary-sample="${boundarySample}"]`)?.focus();
       return;
     }
     const scene = event.target.closest("button[data-scene-index]");
     if (scene) {
-      selectScene(Number(scene.dataset.sceneIndex));
+      const { sceneIndex } = scene.dataset;
+      selectScene(Number(sceneIndex));
+      timelineTrack.querySelector(`[data-scene-index="${sceneIndex}"]`)?.focus();
     }
   });
 
@@ -410,7 +439,7 @@ export function createReviewWorkspace({
     comparisonCurrentOnly = new Set();
     comparisonSavedOnly = [];
     if (!snapshot) {
-      compareStatus.textContent = "Choose a saved run to compare its detector boundaries.";
+      compareStatus.textContent = "Choose a kept result to compare its cuts with the current ones.";
       renderTimeline();
       return;
     }
@@ -448,9 +477,13 @@ export function createReviewWorkspace({
     }
 
     comparisonSavedOnly = saved.filter((_entry, index) => !usedSaved.has(index));
-    compareStatus.textContent = `${shared} shared cuts · ${comparisonCurrentOnly.size} current-only · ${comparisonSavedOnly.length} saved-only · tolerance ${tolerance.toFixed(
-      3,
-    )}s.`;
+    compareStatus.textContent = `${shared} cut${shared === 1 ? "" : "s"} in both · ${
+      comparisonCurrentOnly.size
+    } only now (outlined on the timeline) · ${
+      comparisonSavedOnly.length
+    } only in the kept result (dashed on the timeline). Cuts up to ${tolerance.toFixed(
+      2,
+    )} s apart count as the same.`;
     renderTimeline();
   }
 
@@ -469,7 +502,7 @@ export function createReviewWorkspace({
       comparison = null;
       comparisonCurrentOnly = new Set();
       comparisonSavedOnly = [];
-      compareStatus.textContent = "Choose a saved run to compare its detector boundaries.";
+      compareStatus.textContent = "Choose a kept result to compare its cuts with the current ones.";
       render();
     },
 
@@ -489,9 +522,9 @@ export function createReviewWorkspace({
       timelineTrack.replaceChildren();
       timelineTrack.style.width = "100%";
       updateZoomControls();
-      timelineStatus.textContent = "Run an analysis to populate the scene timeline.";
-      reviewStatus.textContent = "No review session is active.";
-      compareStatus.textContent = "Choose a saved run to compare its detector boundaries.";
+      timelineStatus.textContent = "Find the cuts in a video to fill the timeline.";
+      reviewStatus.textContent = "";
+      compareStatus.textContent = "Choose a kept result to compare its cuts with the current ones.";
       announceSelection();
     },
 
@@ -517,6 +550,8 @@ export function createReviewWorkspace({
       }
       const sample = sampleForMediaTime(video.currentTime);
       if (sample <= 0 || sample >= finalSample()) {
+        reviewStatus.textContent =
+          "Move the player to where the new cut should be, then press this again.";
         return;
       }
       decisions.set(sample, "manual");
@@ -529,6 +564,7 @@ export function createReviewWorkspace({
       const scenes = reviewedScenes();
       const index = currentSceneIndex();
       if (index < 0 || index >= scenes.length - 1) {
+        reviewStatus.textContent = "This is the last scene; there is none after it.";
         return;
       }
       removeBoundary(scenes[index].end);
@@ -541,6 +577,7 @@ export function createReviewWorkspace({
       const scenes = reviewedScenes();
       const index = currentSceneIndex();
       if (index <= 0 || !scenes[index]) {
+        reviewStatus.textContent = "This is the first scene; there is none before it.";
         return;
       }
       removeBoundary(scenes[index].start);
@@ -554,6 +591,30 @@ export function createReviewWorkspace({
       selectedBoundary = null;
       selectedScene = null;
       render();
+    },
+
+    selectBoundary,
+    selectScene,
+
+    setSceneThumbnail(scene, url) {
+      const element = timelineTrack.querySelector(`[data-scene="${scene.start}-${scene.end}"]`);
+      if (element) {
+        showThumbnail(element, url);
+      }
+    },
+
+    // Steps through the cuts only; seekBoundary also stops at the close calls.
+    seekCut(direction) {
+      const cuts = effectiveBoundaries();
+      if (!cuts.length) {
+        return;
+      }
+      const current = selectedBoundary ?? sampleForMediaTime(video.currentTime || 0);
+      const next =
+        direction > 0
+          ? cuts.find((sample) => sample > current) ?? cuts[0]
+          : cuts.findLast((sample) => sample < current) ?? cuts.at(-1);
+      selectBoundary(next);
     },
 
     seekBoundary(direction) {
@@ -627,9 +688,9 @@ export function createReviewWorkspace({
         rows.push([
           index + 1,
           scene.start,
-          formatTime(mediaTimeForSample(scene.start)),
+          formatExportTime(mediaTimeForSample(scene.start)),
           scene.end,
-          formatTime(mediaTimeForSample(scene.end)),
+          formatExportTime(mediaTimeForSample(scene.end)),
         ]);
       }
       return rows.map((row) => row.map(csvCell).join(",")).join("\n") + "\n";

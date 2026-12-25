@@ -3,124 +3,126 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Benchmarks · scenedetect-rs</title>
+    <title>Speed · scenedetect-rs</title>
     <meta
       name="description"
-      content="Immutable scenedetect-rs benchmark evidence with selectable history, provenance, methodology, and raw snapshots."
+      content="How long scenedetect-rs and PySceneDetect 0.7 take for the same videos on the same machine."
     />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Speed · scenedetect-rs" />
+    <meta
+      property="og:description"
+      content="How long scenedetect-rs and PySceneDetect 0.7 take for the same videos on the same machine."
+    />
+    <meta
+      property="og:url"
+      content="https://moritzbrantner.github.io/scenedetect-rs/benchmarks.html"
+    />
+    <meta
+      property="og:image"
+      content="https://moritzbrantner.github.io/scenedetect-rs/assets/social-preview.png"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="evidence.css" />
     <link rel="preload" as="fetch" href="data/benchmark-history.json" crossorigin />
   </head>
   <body class="project-page">
-    <header class="site-header" aria-label="Project navigation">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="site-header">
       <a class="brand" href="index.html">scenedetect-rs</a>
-      <nav aria-label="Primary navigation">
-        <a href="workbench.html">Workbench</a>
-        <a href="capabilities.html">Capabilities</a>
-        <a href="quality.html">Quality</a>
-        <a aria-current="page" href="benchmarks.html">Benchmarks</a>
+      <nav aria-label="Main">
+        <a href="workbench.html">Try it</a>
+        <a href="capabilities.html">Features</a>
+        <a href="quality.html">Accuracy</a>
+        <a aria-current="page" href="benchmarks.html">Speed</a>
         <a href="browser-analysis.html">How it works</a>
-        <a href="https://github.com/moritzbrantner/scenedetect-rs">Source</a>
+        <a href="https://github.com/moritzbrantner/scenedetect-rs">GitHub</a>
       </nav>
     </header>
 
-    <main>
+    <main id="main">
       <section class="reference-hero" aria-labelledby="benchmark-title">
-        <div class="project-shell narrow-shell">
-          <p class="eyebrow">Performance evidence</p>
-          <h1 id="benchmark-title">Every benchmark remains attached to the run that produced it</h1>
-          <p class="project-lede">
-            Benchmark snapshots are immutable evidence sets. Select one run to inspect its Candidate,
-            Reference Oracle, corpus, machine, command, timing settings, and results without combining
-            measurements from different dates or machines.
+        <div class="project-shell">
+          <h1 id="benchmark-title">How fast is it compared with PySceneDetect?</h1>
+          <p id="benchmark-status" class="project-lede" aria-live="polite">
+            Loading the measurements…
           </p>
           <p class="project-note">
-            Timing is report-only. It is not a correctness gate, and GitHub Pages never runs benchmarks.
+            The generated clips are done in a fraction of a second, so starting the program is a large
+            part of each time. For longer videos, look at the real video in the June 2026 measurement.
           </p>
         </div>
       </section>
 
-      <section aria-labelledby="history-heading">
+      <section id="results" aria-labelledby="history-heading">
         <div class="project-shell">
-          <div class="section-heading">
-            <p class="eyebrow">Benchmark history</p>
-            <h2 id="history-heading">Inspect one evidence set at a time</h2>
-          </div>
+          <h2 id="history-heading">Time per video</h2>
 
           <div class="evidence-picker">
-            <label for="benchmark-snapshot">Published snapshot</label>
+            <label for="benchmark-snapshot">Measurement</label>
             <select id="benchmark-snapshot" aria-describedby="benchmark-description"></select>
-            <p id="benchmark-description" class="evidence-description">Loading benchmark history…</p>
+            <p id="benchmark-description" class="evidence-description" aria-live="polite">Loading…</p>
           </div>
 
-          <p id="benchmark-status" class="benchmark-status" aria-live="polite">
-            Loading benchmark provenance…
-          </p>
-          <dl id="benchmark-meta" class="benchmark-meta" aria-live="polite"></dl>
-
           <div class="table-frame benchmark-table">
-            <table>
+            <table class="stack-table">
               <thead>
                 <tr>
-                  <th scope="col">Benchmark Case</th>
-                  <th scope="col">Corpus</th>
+                  <th scope="col">Video</th>
                   <th scope="col">Detector</th>
-                  <th scope="col">PySceneDetect mean</th>
-                  <th scope="col">scenedetect-rs mean</th>
-                  <th scope="col">Relative result</th>
-                  <th scope="col">Faster implementation</th>
+                  <th scope="col">PySceneDetect</th>
+                  <th scope="col">scenedetect-rs</th>
+                  <th scope="col">Result</th>
                 </tr>
               </thead>
               <tbody id="benchmark-rows">
-                <tr><td colspan="7">Benchmark data is loading.</td></tr>
+                <tr>
+                  <td colspan="5">Loading…</td>
+                </tr>
               </tbody>
             </table>
           </div>
-
-          <p class="reference-source"><a id="benchmark-raw-link" href="data/benchmark-history.json">Open raw benchmark evidence</a></p>
         </div>
       </section>
 
-      <section aria-labelledby="method-heading">
+      <section id="method" aria-labelledby="method-heading">
         <div class="project-shell">
           <div class="section-heading">
-            <p class="eyebrow">Method</p>
-            <h2 id="method-heading">Same-run ratios are useful; cross-machine absolutes are not comparable</h2>
+            <h2 id="method-heading">How this was measured</h2>
+            <p>
+              Both tools ran on the same machine, one after the other, from reading the video to
+              writing the scene list. The times are averages. Do not compare times from two
+              measurements: they come from different machines.
+            </p>
           </div>
-          <dl class="capability-list">
-            <div><dt>Reference Oracle</dt><dd>PySceneDetect v0.7 runs through the pinned headless Python environment used by parity work.</dd></div>
-            <div><dt>Candidate</dt><dd>The Rust release CLI is measured end-to-end, including decode, Detector execution, and Scene List CSV output.</dd></div>
-            <div><dt>History</dt><dd><code>site/data/benchmark-history.json</code> indexes committed immutable snapshots. A snapshot retains its original machine and Candidate provenance.</dd></div>
-            <div><dt>Interpretation</dt><dd>Relative results inside one snapshot compare commands on the same runner. Absolute timings from different snapshots must not be treated as a time series unless the environment is demonstrably equivalent.</dd></div>
-          </dl>
-          <div class="command-block" aria-label="Benchmark refresh commands">
-            <p>Deliberate full local refresh</p>
-            <pre><code>bun run benchmark:real
+          <dl id="benchmark-meta" class="benchmark-meta"></dl>
+          <p class="reference-source">
+            The times are report-only; no change is accepted or refused because of them.
+            <a id="benchmark-raw-link" href="data/benchmark-history.json">Raw data (JSON)</a>
+          </p>
+          <details class="technical">
+            <summary>Measure again and update this page</summary>
+            <p>
+              In a copy of the repository, with <code>hyperfine</code> installed. The
+              <a
+                href="https://github.com/moritzbrantner/scenedetect-rs/blob/main/tests/benchmarks/README.md"
+                >benchmark guide</a
+              >
+              says how to choose the real video.
+            </p>
+            <pre tabindex="0"><code>bun run benchmark:real
 python3 scripts/update-site-benchmarks.py
 python3 scripts/check-site.py</code></pre>
-          </div>
-        </div>
-      </section>
-
-      <section aria-labelledby="evidence-boundary-heading">
-        <div class="project-shell narrow-shell">
-          <div class="section-heading">
-            <p class="eyebrow">Evidence boundary</p>
-            <h2 id="evidence-boundary-heading">Speed and quality answer different questions</h2>
-          </div>
-          <p>
-            Use <a href="quality.html">Quality</a> for Reference Oracle agreement and divergences,
-            <a href="capabilities.html">Capabilities</a> for supported behavior, and this page only for
-            performance evidence. None of these report-only measurements replace deterministic correctness gates.
-          </p>
+          </details>
         </div>
       </section>
     </main>
 
     <footer class="site-footer">
-      <span>scenedetect-rs</span>
-      <a href="index.html">Project home</a>
+      <span>scenedetect-rs, MIT licence</span>
+      <a href="https://github.com/moritzbrantner/scenedetect-rs/issues">Report a problem</a>
     </footer>
 
     <script src="app.js" defer></script>
