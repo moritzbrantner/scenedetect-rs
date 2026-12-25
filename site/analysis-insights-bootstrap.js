@@ -1,4 +1,5 @@
 import { createAnalysisInsights } from "./analysis-insights.js";
+import { scrollIntoView } from "./scroll-into-view.js";
 
 const detector = document.getElementById("detector");
 const detectorControls = document.getElementById("detector-controls");
@@ -78,7 +79,7 @@ function seekSample(sample) {
     Math.max(0, video.duration - 0.001),
     Math.max(0, presentedTimeForSample(sample)),
   );
-  video.scrollIntoView({ behavior: "smooth", block: "center" });
+  scrollIntoView(video);
 }
 
 async function applyThresholdAndRerun(threshold) {

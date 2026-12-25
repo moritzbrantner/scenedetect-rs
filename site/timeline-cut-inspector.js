@@ -2,6 +2,8 @@ import {
   createLocalFramePreviewer,
   evenlySpacedPreviewTimes,
 } from "./local-frame-previewer.js";
+import { formatClock } from "./format-clock.js";
+import { scrollIntoView } from "./scroll-into-view.js";
 
 const SELECTION_EVENT = "scenedetect:review-selection";
 const CONTEXT_SECONDS = 1.25;
@@ -45,16 +47,6 @@ let generation = 0;
 let abortController = null;
 let selectedTimes = null;
 
-function formatTime(seconds) {
-  const safe = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
-  const hours = Math.floor(safe / 3600);
-  const minutes = Math.floor((safe % 3600) / 60);
-  const secs = safe % 60;
-  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${secs
-    .toFixed(3)
-    .padStart(6, "0")}`;
-}
-
 function clampTime(time) {
   if (!Number.isFinite(sourceVideo.duration)) {
     return Math.max(0, Number(time) || 0);
@@ -65,7 +57,7 @@ function clampTime(time) {
 function clearImage(image, placeholder) {
   image.removeAttribute("src");
   placeholder.hidden = false;
-  placeholder.textContent = "Loading local frame…";
+  placeholder.textContent = "Loading…";
 }
 
 function clearFilmstrip(strip) {
@@ -79,7 +71,7 @@ function renderFilmstrip(strip, previews, label) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "cut-inspector-filmstrip-frame";
-      button.title = `Open ${label.toLowerCase()} context at ${formatTime(time)}`;
+      button.title = `Show in the player, at ${formatClock(time)}`;
       button.addEventListener("click", () => openMainVideo(time));
       const image = document.createElement("img");
       image.src = url;
@@ -106,21 +98,9 @@ function setIdle() {
 }
 
 function describeSelection(detail) {
-  const candidate = detail.candidate;
-  if (!candidate) {
-    return `${detail.label} · sample ${detail.sample}.`;
-  }
-  const score = Number(candidate.score);
-  const distance = Number(candidate.threshold_distance);
-  const metrics = [];
-  if (Number.isFinite(score)) {
-    metrics.push(`score ${score.toFixed(3)}`);
-  }
-  if (Number.isFinite(distance)) {
-    metrics.push(`threshold distance ${distance.toFixed(3)}`);
-  }
-  const suffix = metrics.length ? ` · ${metrics.join(" · ")}` : "";
-  return `${detail.label} · sample ${detail.sample}${suffix}.`;
+  const score = Number(detail.candidate?.score ?? Number.NaN);
+  const suffix = Number.isFinite(score) ? ` (score ${score.toFixed(2)})` : "";
+  return `${detail.label}${suffix}.`;
 }
 
 async function loadContextStrips(signal, currentGeneration) {
@@ -161,13 +141,13 @@ async function loadContextStrips(signal, currentGeneration) {
     }
     renderFilmstrip(afterStrip, afterPreviews, "After cut");
     status.textContent =
-      "Showing the exact analyzed samples plus short local context strips on both sides of the cut. Click any strip frame to open it in the video.";
+      "The small pictures cover about a second on each side. Select one to show it in the player.";
   } catch (error) {
     if (error?.name === "AbortError") {
       return;
     }
     status.textContent =
-      "The exact cut frames are shown, but the surrounding local context frames could not be decoded.";
+      "The browser could not read the pictures around this cut.";
     console.warn("Unable to generate cut context previews", error);
   }
 }
@@ -183,13 +163,13 @@ async function showSelection(detail) {
     after: Number(detail.afterMediaTime),
   };
   summary.textContent = describeSelection(detail);
-  beforeCaption.textContent = `Before cut · sample ${detail.beforeSample} · ${formatTime(
+  beforeCaption.textContent = `Before · ${formatClock(
     selectedTimes.before,
   )}`;
-  afterCaption.textContent = `After cut · sample ${detail.afterSample} · ${formatTime(
+  afterCaption.textContent = `After · ${formatClock(
     selectedTimes.after,
   )}`;
-  status.textContent = "Decoding the two analyzed frames locally…";
+  status.textContent = "";
   openBefore.disabled = false;
   openAfter.disabled = false;
   clearImage(beforeImage, beforePlaceholder);
@@ -221,10 +201,6 @@ async function showSelection(detail) {
     }
     afterImage.src = afterUrl;
     afterPlaceholder.hidden = true;
-    status.textContent =
-      detail.beforeSample === detail.afterSample
-        ? "This boundary has no earlier analyzed sample; both exact previews resolve to the same sample. Loading local context frames…"
-        : "Showing the analyzed sample immediately before the boundary and the boundary sample itself. Loading local context frames…";
     void loadContextStrips(signal, currentGeneration);
   } catch (error) {
     if (error?.name === "AbortError") {
@@ -234,7 +210,7 @@ async function showSelection(detail) {
     afterPlaceholder.hidden = false;
     beforePlaceholder.textContent = "Preview unavailable";
     afterPlaceholder.textContent = "Preview unavailable";
-    status.textContent = error instanceof Error ? error.message : "Selected cut preview unavailable.";
+    status.textContent = error instanceof Error ? error.message : "The browser could not read these pictures.";
   }
 }
 
@@ -244,7 +220,7 @@ function openMainVideo(time) {
   }
   sourceVideo.pause();
   sourceVideo.currentTime = clampTime(time);
-  sourceVideo.scrollIntoView({ behavior: "smooth", block: "center" });
+  scrollIntoView(sourceVideo);
 }
 
 openBefore.addEventListener("click", () => openMainVideo(selectedTimes?.before));

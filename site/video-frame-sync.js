@@ -125,6 +125,28 @@ async function ensureVideoData(video, signal) {
   await waitForMediaEvent(video, "loadeddata", signal);
 }
 
+const FIRST_FRAME_TIMEOUT_MS = 1500;
+
+// Resolves once the browser has painted the first picture of a newly set video. Call it before
+// setting `src`. Reading the canvas earlier can give a black picture, which looks like a cut.
+export async function waitForFirstVideoFrame(video) {
+  const presentedFrame = preparePresentedFrame(video);
+  let timer = null;
+  try {
+    await waitForMediaEvent(video, "loadeddata");
+    if (presentedFrame) {
+      // A page in a background tab paints nothing, so do not wait for it forever.
+      const timeout = new Promise((resolve) => {
+        timer = setTimeout(resolve, FIRST_FRAME_TIMEOUT_MS);
+      });
+      await Promise.race([presentedFrame.promise, timeout]);
+    }
+  } finally {
+    clearTimeout(timer);
+    presentedFrame?.cancel();
+  }
+}
+
 export async function seekPresentedVideoFrame(video, time, signal) {
   assertNotAborted(signal);
   await ensureVideoData(video, signal);

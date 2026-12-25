@@ -71,14 +71,14 @@ jobs:
         run: |
           grep -Fq 'timeline-cut-inspector.css' site/workbench.html
           grep -Fq 'timeline-cut-inspector.js' site/workbench.html
-          grep -Fq 'Before / after frame inspector' site/workbench.html
+          grep -Fq 'Before and after the cut' site/workbench.html
           grep -Fq 'analysis-insights.css' site/workbench.html
           grep -Fq 'analysis-insights-bootstrap.js' site/workbench.html
-          grep -Fq 'Change-point heatmap' site/workbench.html
+          grep -Fq 'detector-score-heatmap' site/workbench.html
           grep -Fq 'Scene similarity' site/workbench.html
           grep -Fq 'scenedetect_similarity_configure' site/scenedetect-wasm.js
-          grep -Fq 'shared visual-analysis DCT perceptual hash' site/analysis-insights.js
-          grep -Fq 'pHash distance' site/analysis-insights.js
+          grep -Fq 'perceptual hash' site/analysis-insights.js
+          grep -Fq 'hash_distance' site/analysis-insights.js
 
       - name: Check site
         run: python3 scripts/check-site.py

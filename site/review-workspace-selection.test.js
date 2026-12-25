@@ -108,7 +108,7 @@ test("selected boundary exposes the previous presented sample and exact media ti
     assert.deepEqual(events.at(-1).detail, {
       type: "boundary",
       sample: 12,
-      label: "Rust detector boundary",
+      label: "Cut",
       beforeSample: 7,
       beforeMediaTime: 0.81,
       afterSample: 12,
